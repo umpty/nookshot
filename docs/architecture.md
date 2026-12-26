@@ -73,10 +73,11 @@ macOS 15, 26 and 27, on Apple silicon and Intel. The live tests run on Apple sil
 | Budget | Target | Measured on workers without a graphics card | By |
 |---|---|---|---|
 | From shortcut to overlay, median of ten | under 150 ms | 40 to 90 ms. The first one after a start 55 to 370 ms | `live/driver.swift` |
-| From preview to editor | under 400 ms | EDITORTIME | `live/driver.swift` |
+| From preview to editor | under 400 ms | 110 to 310 ms | `live/driver.swift` |
+| A frame while drawing on a picture of 5120 by 2880 pixels | under 33 ms | 21 ms at worst, on an Apple M4 Max held back to its slow cores | by hand |
 | From letting go to the preview | under 250 ms | at most 43 ms | `live/driver.swift` |
 | Processor when idle for 20 s | under 0.1 s | 0.01 to 0.07 s | `live/run.sh` |
-| Memory after the live tests | under 150 MB | 36 to 45 MB | `live/run.sh` |
+| Memory after the live tests | under 150 MB | 57 to 60 MB | `live/run.sh` |
 | Disk image | under 5 MB | 1.1 MB | `make bundle` |
 
 ## Design tokens

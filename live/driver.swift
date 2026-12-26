@@ -411,7 +411,7 @@ func editing(_ area: CGRect) {
   let again = waitFor { !editors().isEmpty }
   key(kVK_Return, .maskCommand, down: false)
   check(
-    "the next editor opens within its budget", (again ?? .infinity) < 300,
+    "the next editor opens within its budget", (again ?? .infinity) < 400,
     "ms: \(again.map { Int($0) } ?? -1)")
   wait(1)
   if let editor = editors().first?.frame {
@@ -478,14 +478,13 @@ func openRecent() -> Bool {
       (attribute(unsafeDowncast(bar, to: AXUIElement.self), kAXChildrenAttribute) as? [AXUIElement])?
       .first
   else { return false }
-  // The same click on a symbol of the system shows whether such clicks arrive at all.
+  // The first made click on the menu bar is lost, also on the symbols of the system. So that one goes to them.
   let control = CGPoint(x: 842, y: 15)
   mouse(.mouseMoved, control)
   mouse(.leftMouseDown, control)
   wait(0.15)
   mouse(.leftMouseUp, control)
   wait(1)
-  _ = reference(nil, named: "control-clicked")
   press(kVK_Escape)
   wait(0.5)
   hover(item)
