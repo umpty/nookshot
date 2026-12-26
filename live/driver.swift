@@ -110,7 +110,12 @@ final class DropTarget: NSView {
     bounds.fill()
   }
 
-  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { .copy }
+  private(set) var isEntered = false
+
+  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    isEntered = true
+    return .copy
+  }
 
   override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
     guard let file = NSURL(from: sender.draggingPasteboard) as URL? else { return false }
@@ -499,11 +504,23 @@ func scenario() {
   let shown = reference(menuArea, named: "drop-expected")
   let target = CGPoint(x: 910, y: 200)
   drag(from: center(card), to: target, steps: 40, release: false)
-  wait(0.5)
-  mouse(.leftMouseDragged, CGPoint(x: target.x + 2, y: target.y))
+  // A person lets go when the other program shows that it takes the file.
+  var step: CGFloat = 0
+  let isAccepted = waitFor(8) {
+    step += 1
+    mouse(
+      .leftMouseDragged, CGPoint(x: target.x + step.truncatingRemainder(dividingBy: 8), y: target.y)
+    )
+    return onMain { Stage.shared.target.isEntered }
+  }
+  check(
+    "another program is offered the file", isAccepted != nil,
+    "ms: \(isAccepted.map { Int($0) } ?? -1)")
   wait(0.3)
   _ = reference(nil, named: "dragging")
-  mouse(.leftMouseUp, CGPoint(x: target.x + 2, y: target.y))
+  mouse(.leftMouseDragged, target)
+  wait(0.1)
+  mouse(.leftMouseUp, target)
   let isDropped = waitFor(8) { onMain { Stage.shared.target.received != nil } } != nil
   let received = onMain { Stage.shared.target.received }
   check(
