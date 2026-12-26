@@ -236,6 +236,15 @@ private let sampleMarks: [Mark] = [
     #expect(table.canvas.zoom == 1)
   }
 
+  @Test func windowKeepsItsSizeWhateverTheScreen() throws {
+    let table = try Table(size: CGSize(width: 1300, height: 800))
+    let wanted: CGFloat = 872
+    #expect(table.editor.window.contentLayoutRect.height == wanted)
+    #expect(table.canvas.zoom == 1)
+    let huge = try Table(size: CGSize(width: 5000, height: 3000))
+    #expect(huge.editor.window.contentLayoutRect.width == 1400)
+  }
+
   @Test func largePictureIsFittedAndPanned() throws {
     let table = try Table(size: CGSize(width: 3000, height: 1600), tool: .select)
     #expect(table.canvas.zoom < 0.5)

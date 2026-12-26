@@ -1,6 +1,13 @@
 package import AppKit
 package import NookshotCore
 
+/// Keeps the size it was given until it is on a screen. AppKit would fit it to the main one.
+private final class FreeWindow: NSWindow {
+  override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+    isVisible ? super.constrainFrameRect(frameRect, to: screen) : frameRect
+  }
+}
+
 /// A picture and the tools to mark it, in a window of its own.
 @MainActor
 package final class EditorWindow: NSObject, NSWindowDelegate {
@@ -68,8 +75,9 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
       size: picture.pixels, scale: picture.scale, drawing: drawing, tool: tool, styles: styles)
     canvas = Canvas(picture: picture, editor: editor)
     tools = ToolBar()
-    window = NSWindow(
-      contentRect: CGRect(origin: .zero, size: Self.size(for: editor, room: room)),
+    let wanted = Self.size(for: editor, room: room)
+    window = FreeWindow(
+      contentRect: CGRect(origin: .zero, size: wanted),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
     super.init()
     window.title = title
@@ -81,6 +89,10 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
     window.delegate = self
     window.toolbar = tools.toolbar
     window.toolbarStyle = .unified
+    // The toolbar takes another height than the title bar the size was made for.
+    var frame = window.frame
+    frame.size.height += wanted.height - window.contentLayoutRect.height
+    window.setFrame(frame, display: false)
     let content = NSView(frame: CGRect(origin: .zero, size: window.contentLayoutRect.size))
     window.contentView = content
     for view in [canvas, bar] {
