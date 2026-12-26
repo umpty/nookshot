@@ -83,7 +83,7 @@ sleep 1
 open /Applications/Nookshot.app
 sleep 4
 status=0
-"$RUNNER_TEMP/driver" "$out" || status=$?
+"$RUNNER_TEMP/driver" "$out" | tee "$out/result.txt" || status=$?
 
 process=$(pgrep -x nookshot)
 before=$(ps -o time= -p "$process")

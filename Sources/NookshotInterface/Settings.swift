@@ -266,8 +266,6 @@ package final class SettingsWindow {
 
   package func show(_ page: SettingsPage) {
     tabs.selectedTabViewItemIndex = SettingsPage.allCases.firstIndex(of: page) ?? 0
-    if !window.isVisible { window.center() }
-    NSApp.activate()
-    window.makeKeyAndOrderFront(nil)
+    window.present()
   }
 }

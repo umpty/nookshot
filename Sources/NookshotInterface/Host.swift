@@ -7,3 +7,16 @@ extension NSView {
     unsafe window
   }
 }
+
+extension NSWindow {
+  /// Shows the window in the middle of the screen, in front and with the keyboard.
+  func present() {
+    if !isVisible {
+      if let size = contentViewController?.view.fittingSize { setContentSize(size) }
+      center()
+    }
+    NSApp.activate()
+    makeKeyAndOrderFront(nil)
+    orderFrontRegardless()
+  }
+}

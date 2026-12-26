@@ -41,6 +41,9 @@ final class Stage: NSObject, NSApplicationDelegate {
     backing: .buffered,
     defer: false)
   let text = NSTextView(frame: NSRect(x: 20, y: 20, width: 460, height: 60))
+  let target = DropTarget(frame: NSRect(x: 0, y: 0, width: 160, height: 160))
+  let targetWindow = NSWindow(
+    contentRect: NSRect(x: 830, y: 480, width: 160, height: 160), styleMask: .borderless, backing: .buffered, defer: false)
   var ownShortcut = 0
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -59,6 +62,8 @@ final class Stage: NSObject, NSApplicationDelegate {
     text.font = .systemFont(ofSize: 14)
     pattern.addSubview(text)
     window.contentView = pattern
+    targetWindow.contentView = target
+    targetWindow.orderFront(nil)
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(text)
     NSApp.activate(ignoringOtherApps: true)
@@ -71,6 +76,31 @@ final class Stage: NSObject, NSApplicationDelegate {
   }
 
   @objc func pressed() { ownShortcut += 1 }
+}
+
+/// A place in another program where files can be dropped.
+final class DropTarget: NSView {
+  var received: (name: String, pixels: Pixels?)?
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    registerForDraggedTypes([.fileURL])
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.gray.setFill()
+    bounds.fill()
+  }
+
+  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { .copy }
+
+  override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+    guard let file = NSURL(from: sender.draggingPasteboard) as URL? else { return false }
+    received = (file.lastPathComponent, Pixels(read(try? Data(contentsOf: file))))
+    return true
+  }
 }
 
 final class Pattern: NSView {
@@ -234,15 +264,18 @@ func scenario() {
   // The first picture of a session is slower, so measure from the second on.
   var times: [Double] = []
   for _ in 0..<10 {
-    press(areaKeys.code, areaKeys.flags)
+    key(areaKeys.code, areaKeys.flags, down: true)
     guard let time = waitFor(10, { !overlays().isEmpty }) else { break }
     times.append(time)
+    key(areaKeys.code, areaKeys.flags, down: false)
     wait(0.2)
     press(kVK_Escape)
     _ = waitFor { overlays().isEmpty }
     wait(0.2)
   }
   check("Command E opens the overlay", times.count == 10, "ms: \(times.map { Int($0) })")
+  let median = times.sorted().dropFirst(times.count / 2).first ?? .infinity
+  check("within its budget", median < 150, "median \(Int(median.isFinite ? median : -1)) ms")
   check("Escape closes it and leaves nothing", overlays().isEmpty && previews().isEmpty)
   check("the program in use does not get Command E", onMain { Stage.shared.ownShortcut } == 0)
   check(
@@ -403,22 +436,34 @@ func scenario() {
   drag(from: center(card), to: CGPoint(x: 2, y: center(card).y))
   check("a swipe to the edge closes the preview", waitFor(3) { previews().isEmpty } != nil)
 
-  let desktop = URL.desktopDirectory
-  let before = Set((try? FileManager.default.contentsOfDirectory(atPath: desktop.path)) ?? [])
   card = takeOne()
-  let empty = CGPoint(x: 930, y: 200)
-  drag(from: center(card), to: empty, steps: 40, release: false)
+  let target = CGPoint(x: 910, y: 200)
+  drag(from: center(card), to: target, steps: 40, release: false)
   wait(0.5)
-  mouse(.leftMouseDragged, CGPoint(x: empty.x + 2, y: empty.y))
+  mouse(.leftMouseDragged, CGPoint(x: target.x + 2, y: target.y))
   wait(0.3)
-  mouse(.leftMouseUp, CGPoint(x: empty.x + 2, y: empty.y))
-  func added() -> Set<String> {
-    Set((try? FileManager.default.contentsOfDirectory(atPath: desktop.path)) ?? []).subtracting(
-      before)
-  }
-  let isDropped = waitFor(8) { added().contains { $0.hasPrefix("Screenshot") } } != nil
-  check("dragging out gives the file", isDropped, "\(added())")
+  _ = reference(nil, named: "dragging")
+  mouse(.leftMouseUp, CGPoint(x: target.x + 2, y: target.y))
+  let isDropped = waitFor(8) { onMain { Stage.shared.target.received != nil } } != nil
+  let received = onMain { Stage.shared.target.received }
+  check(
+    "dragging out gives the file", isDropped && received?.pixels == moved, "\(received?.name ?? "nothing arrived")")
   check("the preview closes after the drop", waitFor(3) { previews().isEmpty } != nil)
+  closePreviews()
+
+  // Settings open when the application is opened again, and give the keyboard back when they close.
+  func settings() -> Shown? { windows().first { $0.layer == 0 && $0.frame.width > 300 } }
+  _ = try? Process.run(URL(filePath: "/usr/bin/open"), arguments: ["/Applications/Nookshot.app"])
+  check("opening it again shows the settings", waitFor { settings() != nil } != nil)
+  wait(1.5)
+  _ = reference(nil, named: "settings")
+  press(kVK_ANSI_W, .maskCommand)
+  check("Command W closes them", waitFor(3) { settings() == nil } != nil)
+  check("the program in use has the keyboard back", waitFor(3) { onMain { NSApp.isActive } } != nil)
+  press(areaKeys.code, areaKeys.flags)
+  check("the shortcut works after that", waitFor(5) { !overlays().isEmpty } != nil)
+  drag(from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))
+  check("and takes an area", waitFor(5) { !previews().isEmpty } != nil)
   closePreviews()
 
   check(

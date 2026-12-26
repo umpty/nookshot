@@ -113,18 +113,26 @@ package enum WindowMenus {
   }
 }
 
-/// The mark in the menu bar: the corner of a screen with a picture in it.
+/// The face of the logo, for the menu bar.
 @MainActor
 package enum Mark {
+  private static let side: CGFloat = 18
+  /// The square of the logo that holds the face.
+  private static let face = NSRect(x: 112, y: 116, width: 288, height: 288)
+
   package static func menuBarIcon() -> NSImage {
-    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-      NSColor.black.setFill()
-      NSBezierPath(roundedRect: NSRect(x: 2, y: 2, width: 2, height: 14), xRadius: 1, yRadius: 1)
-        .fill()
-      NSBezierPath(roundedRect: NSRect(x: 2, y: 2, width: 14, height: 2), xRadius: 1, yRadius: 1)
-        .fill()
-      NSBezierPath(roundedRect: NSRect(x: 6, y: 6, width: 8, height: 7), xRadius: 1.5, yRadius: 1.5)
-        .fill()
+    let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { bounds in
+      let place = NSAffineTransform()
+      place.scale(by: bounds.width / face.width)
+      place.translateX(by: -face.minX, yBy: -face.minY)
+      place.concat()
+      NSColor.black.set()
+      let eye = NSBezierPath(ovalIn: NSRect(x: 138, y: 146, width: 100, height: 100))
+      eye.lineWidth = 36
+      eye.stroke()
+      NSBezierPath(ovalIn: NSRect(x: 173, y: 181, width: 30, height: 30)).fill()
+      NSBezierPath(roundedRect: NSRect(x: 292, y: 176, width: 88, height: 40), xRadius: 20, yRadius: 20).fill()
+      NSBezierPath(roundedRect: NSRect(x: 132, y: 304, width: 248, height: 88), xRadius: 44, yRadius: 44).fill()
       return true
     }
     image.isTemplate = true

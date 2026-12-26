@@ -94,9 +94,5 @@ package final class PermissionWindow {
 
   package var content: NSView { window.contentViewController?.view ?? NSView() }
 
-  package func show() {
-    if !window.isVisible { window.center() }
-    NSApp.activate()
-    window.makeKeyAndOrderFront(nil)
-  }
+  package func show() { window.present() }
 }

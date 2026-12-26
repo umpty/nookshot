@@ -25,22 +25,20 @@ for size in [16, 32, 128, 256, 512] {
     let unit = CGFloat(pixels) / 1024
     context.translateBy(x: 100 * unit, y: CGFloat(pixels) - 100 * unit)
     context.scaleBy(x: 824 * unit / 512, y: -824 * unit / 512)
-    context.setFillColor(color(0x23304f))
+    context.setFillColor(color(0x4f9dff))
     context.addPath(
-      CGPath(
-        roundedRect: CGRect(x: 0, y: 0, width: 512, height: 512), cornerWidth: 115,
-        cornerHeight: 115, transform: nil))
+      CGPath(roundedRect: CGRect(x: 0, y: 0, width: 512, height: 512), cornerWidth: 115, cornerHeight: 115, transform: nil))
     context.fillPath()
-    context.setFillColor(color(0xf4f1e8))
-    context.fill([
-      CGRect(x: 96, y: 96, width: 52, height: 320), CGRect(x: 96, y: 364, width: 320, height: 52),
-    ])
-    context.setFillColor(color(0xff8a5c))
-    context.addPath(
-      CGPath(
-        roundedRect: CGRect(x: 188, y: 132, width: 228, height: 192), cornerWidth: 28,
-        cornerHeight: 28, transform: nil))
-    context.fillPath()
+    context.setFillColor(color(0x111111))
+    context.setStrokeColor(color(0x111111))
+    context.setLineWidth(36)
+    context.strokeEllipse(in: CGRect(x: 138, y: 146, width: 100, height: 100))
+    context.fillEllipse(in: CGRect(x: 173, y: 181, width: 30, height: 30))
+    for bar in [CGRect(x: 292, y: 176, width: 88, height: 40), CGRect(x: 132, y: 304, width: 248, height: 88)] {
+      let radius = bar.height / 2
+      context.addPath(CGPath(roundedRect: bar, cornerWidth: radius, cornerHeight: radius, transform: nil))
+      context.fillPath()
+    }
     guard let image = context.makeImage(),
       let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     else { throw CocoaError(.fileWriteUnknown) }
