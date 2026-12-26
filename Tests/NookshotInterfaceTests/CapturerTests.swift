@@ -272,22 +272,4 @@ import Testing
       }
     }
   }
-
-  @Test func reopenedCaptureIsNotStoredTwice() async throws {
-    try await withBench { bench in
-      let entry = try await card(bench)
-      try await until { await bench.history.entries.count == 1 }
-      let stored = try #require(await bench.history.entries.first)
-      await bench.capturer.reopen(stored)
-      #expect(bench.previews.entries.count == 1)
-      bench.previews.close(entry.id)
-      await bench.capturer.reopen(stored)
-      #expect(bench.previews.entries.map(\.id) == [stored.id])
-      try await bench.history.remove(stored.id)
-      bench.previews.close(stored.id)
-      await bench.capturer.reopen(stored)
-      #expect(bench.complaints == 1)
-      #expect(await bench.history.entries.isEmpty)
-    }
-  }
 }

@@ -115,7 +115,7 @@ package enum WindowMenus {
 
 /// The face of the logo, for the menu bar.
 @MainActor
-package enum Mark {
+package enum StatusIcon {
   private static let side: CGFloat = 18
   /// The square of the logo that holds the face.
   private static let face = NSRect(x: 112, y: 116, width: 288, height: 288)

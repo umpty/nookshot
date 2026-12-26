@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import NookshotCore
+import NookshotInterface
 import Testing
 
 /// Made pictures, and views drawn into files without a screen.
@@ -94,5 +95,43 @@ enum Pictures {
       try result.encoded(as: .png).write(to: URL(filePath: folder).appending(path: "\(name).png"))
     }
     return result
+  }
+
+  /// Draws the content of a window that is never shown, as it would look on a display.
+  @discardableResult
+  static func drawWindow(_ window: NSWindow, named name: String, appearance: NSAppearance.Name)
+    throws -> Bitmap
+  {
+    window.appearance = NSAppearance(named: appearance)
+    let view = try #require(window.contentView?.above)
+    view.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    view.displayIfNeeded()
+    let scale: CGFloat = 2
+    let context = try canvas(view.bounds.size, scale: scale)
+    let representation = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: representation)
+    context.draw(try #require(representation.cgImage), in: view.bounds)
+    let result = Bitmap(image: try #require(context.makeImage()), scale: scale)
+    if let folder = ProcessInfo.processInfo.environment["NOOKSHOT_PICTURES"] {
+      try result.encoded(as: .png).write(to: URL(filePath: folder).appending(path: "\(name).png"))
+    }
+    return result
+  }
+
+  /// The share of pixels that differ by more than a few steps.
+  static func difference(_ first: Bitmap, _ second: Bitmap) throws -> Double {
+    guard first.pixels == second.pixels else { return 1 }
+    func bytes(_ bitmap: Bitmap) throws -> [UInt8] {
+      let context = try canvas(bitmap.pixels, scale: 1)
+      context.draw(bitmap.image, in: CGRect(origin: .zero, size: bitmap.pixels))
+      return Array(try #require(context.makeImage()?.dataProvider?.data) as Data)
+    }
+    let (left, right) = (try bytes(first), try bytes(second))
+    var different = 0
+    for index in left.indices where abs(Int(left[index]) - Int(right[index])) > 24 {
+      different += 1
+    }
+    return Double(different) / Double(left.count)
   }
 }

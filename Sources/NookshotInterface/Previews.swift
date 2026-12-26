@@ -49,7 +49,8 @@ package final class Previews {
     let preferences = preferences()
     let stack = PreviewStack(side: preferences.previewSide)
     let size = preferences.previewSize.card(for: thumbnail.points)
-    let card = PreviewCard(size: size, thumbnail: thumbnail, stack: stack)
+    let card = PreviewCard(
+      size: size, thumbnail: thumbnail, stack: stack, keys: keys().mapValues(\.label))
     let panel = QuietPanel(
       frame: CGRect(origin: .zero, size: size), level: Theme.Layer.preview, takesKeys: false)
     panel.contentView = card
@@ -170,13 +171,22 @@ package final class Previews {
     for key in hoverKeys { key.release() }
     hoverKeys = []
     guard let id else { return }
-    let taken = Set(preferences().shortcuts.values)
-    for action in CardAction.allCases where !taken.contains(action.shortcut) {
-      let result = hotKeys.register(action.shortcut) { [weak self] in
-        self?.act(id, action)
-      }
+    for (action, shortcut) in keys() {
+      let result = hotKeys.register(shortcut) { [weak self] in self?.act(id, action) }
       if case .success(let registration) = result { hoverKeys.append(registration) }
     }
+  }
+
+  /// The keys of a card. Those that take a capture keep doing that.
+  private func keys() -> [CardAction: Shortcut] {
+    let taken = Set(preferences().shortcuts.values)
+    let pairs = CardAction.allCases.compactMap { action -> (CardAction, Shortcut)? in
+      let free = [action.shortcut, action.otherShortcut].compactMap(\.self).first {
+        !taken.contains($0)
+      }
+      return free.map { (action, $0) }
+    }
+    return Dictionary(uniqueKeysWithValues: pairs)
   }
 }
 

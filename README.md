@@ -2,7 +2,7 @@
 
 # nookshot
 
-Takes screenshots on macOS from the menu bar and keeps everything on the Mac.
+Takes screenshots on macOS from the menu bar, marks them up at once and keeps everything on the Mac.
 
 Not released yet.
 
@@ -38,13 +38,38 @@ The picture waits in the corner, and goes nowhere until you say so. With the poi
 | | |
 |---|---|
 | ⌘C | Copy and close |
+| ⌘E | Edit. When ⌘E takes a capture: ⌘↩ |
 | ⌘S | Save and close |
 | ⌘W | Close |
 | ⌘⌫ | Delete, also from the history |
 | Drag | Give the file to another program |
 | Swipe or drag to the edge | Close |
 
-The last captures are in the menu under Recent.
+The last captures are in the menu under Recent, and open in the editor.
+
+### Editor
+
+| Key | Tool | | Key | Tool |
+|---|---|---|---|---|
+| A | Arrow | | T | Text |
+| L | Line | | N | Numbered steps |
+| R | Rectangle | | B | Blur |
+| O | Ellipse | | X | Pixelate |
+| P | Pen | | F | Solid cover |
+| H | Highlighter | | S | Spotlight |
+| V | Select | | C | Crop |
+
+- Drag to draw. The new mark can be moved and resized right away, with the same tool in hand. Shift makes lines straight and areas square.
+- 1 to 8 choose the colour, [ and ] the thickness. Each tool remembers its own.
+- Click a mark to select it, ⌘ click with any tool. Arrow keys move it, ⌥ with arrow keys resizes it, ⌘D duplicates, ⌫ deletes.
+- Without a mouse: return puts a mark in the middle, tab goes through them.
+- ⌘Z and ⇧⌘Z undo and redo everything since the editor opened.
+- Pinch or ⌘ scroll to zoom, scroll or drag with space to move. ⌘0 fits, ⌘1 is the real size.
+- ⌘C copies and closes. ⌘S saves. The file symbol can be dragged to another program. Escape closes, and the preview comes back when the picture went nowhere.
+
+The picture that was taken stays in the history, and the marks stay objects: opened again, they can still be moved or removed.
+
+**Blur and pixelate hide for good.** They are not made from what is below them, so nothing can be read back. [Why that matters](docs/brief.md#hiding-something-for-good).
 
 ## Configuration
 

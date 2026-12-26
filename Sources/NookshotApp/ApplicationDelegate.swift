@@ -4,8 +4,11 @@ import NookshotSystem
 
 @MainActor
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
-  private let application = Application(
-    Surroundings(
+  private let application = Application(ApplicationDelegate.surroundings())
+  private var statusItem: NSStatusItem?
+
+  private static func surroundings() -> Surroundings {
+    var around = Surroundings(
       screen: SystemScreen(),
       hotKeys: CarbonHotKeys(),
       clipboard: SystemClipboard(pasteboard: .general),
@@ -17,14 +20,16 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         path: "io.github.umpty.nookshot", directoryHint: .isDirectory),
       character: { KeyboardMap.current.character(for: $0) },
       reopen: ApplicationDelegate.reopen
-    ))
-  private var statusItem: NSStatusItem?
+    )
+    around.setInDock = { NSApp.setActivationPolicy($0 ? .regular : .accessory) }
+    return around
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     endOtherCopies()
     NSApp.mainMenu = WindowMenus.make()
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item.button?.image = Mark.menuBarIcon()
+    item.button?.image = StatusIcon.menuBarIcon()
     item.menu = application.menu.menu
     statusItem = item
     let center = NotificationCenter.default
@@ -37,6 +42,15 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
   {
     application.openedAgain()
     return false
+  }
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard application.mayEnd() else { return .terminateCancel }
+    Task {
+      await application.settle()
+      sender.reply(toApplicationShouldTerminate: true)
+    }
+    return .terminateLater
   }
 
   func applicationDidChangeScreenParameters(_ notification: Notification) {

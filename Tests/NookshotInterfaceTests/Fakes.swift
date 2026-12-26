@@ -120,7 +120,9 @@ final class Bench {
   let history: History
   let overlay: Overlay
   let previews: Previews
+  let captures: Captures
   let capturer: Capturer
+  private(set) var presented: [NSWindow] = []
   let folder: URL
   private(set) var complaints = 0
 
@@ -134,13 +136,20 @@ final class Bench {
     overlay = Overlay(place: { _ in })
     previews = Previews(hotKeys: hotKeys, preferences: { store.current }, place: { _ in })
     previews.usableArea = { _ in CGRect(x: 0, y: 0, width: 1200, height: 760) }
-    capturer = Capturer(
-      screen: screen, clipboard: clipboard, store: store, history: history, overlay: overlay,
-      previews: previews,
-      dragFolder: folder.appending(path: "Files"))
+    let relay = Relay()
+    captures = Captures(
+      clipboard: clipboard, store: store, history: history, previews: previews,
+      files: folder.appending(path: "Files"), present: { relay.present($0) })
+    capturer = Capturer(screen: screen, store: store, overlay: overlay, captures: captures)
+    relay.present = { [weak self] in self?.presented.append($0) }
+    captures.complain = { [weak self] in self?.complaints += 1 }
     capturer.now = { Date(timeIntervalSince1970: 1_000_000_000) }
     capturer.frontApplication = { "Notes" }
     capturer.complain = { [weak self] in self?.complaints += 1 }
+  }
+
+  private final class Relay {
+    var present: (NSWindow) -> Void = { _ in }
   }
 
   func tearDown() {
