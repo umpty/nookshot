@@ -9,7 +9,7 @@ package struct Surroundings {
   package let hotKeys: any HotKeys
   package let clipboard: any Clipboard
   package let login: any LoginItem
-  package let defaults: UserDefaults
+  package let defaults: any PreferencesStorage
   /// Holds the history.
   package let support: URL
   /// Holds the files that are dragged out.
@@ -24,7 +24,8 @@ package struct Surroundings {
 
   package init(
     screen: any ScreenSource, hotKeys: any HotKeys, clipboard: any Clipboard, login: any LoginItem,
-    defaults: UserDefaults, support: URL, caches: URL, character: @escaping (UInt16) -> String?,
+    defaults: any PreferencesStorage, support: URL, caches: URL,
+    character: @escaping (UInt16) -> String?,
     reopen: @escaping @MainActor () -> Void
   ) {
     self.screen = screen

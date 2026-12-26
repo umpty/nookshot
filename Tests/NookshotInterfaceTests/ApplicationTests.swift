@@ -14,16 +14,15 @@ private final class Desk {
   let application: Application
   private(set) var presented: [NSWindow] = []
   private(set) var reopened = 0
-  private let suite = "nookshot-tests-\(UUID().uuidString)"
 
   init(isAllowed: Bool = true) throws {
     screen.isAllowed = isAllowed
-    folder = FileManager.default.temporaryDirectory.appending(path: suite)
+    folder = FileManager.default.temporaryDirectory.appending(path: "nookshot-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     let relay = Relay()
     var around = Surroundings(
       screen: screen, hotKeys: hotKeys, clipboard: clipboard, login: FakeLogin(),
-      defaults: try #require(UserDefaults(suiteName: suite)),
+      defaults: MemoryStorage(),
       support: folder.appending(path: "Support"),
       caches: folder.appending(path: "Caches"), character: { _ in nil }, reopen: { relay.reopen() })
     around.place = { _ in }
@@ -50,7 +49,6 @@ private final class Desk {
   }
 
   func tearDown() {
-    UserDefaults().removePersistentDomain(forName: suite)
     try? FileManager.default.removeItem(at: folder)
   }
 }
