@@ -30,15 +30,14 @@ func lettersAreFoundOnRealLayouts(_ name: String, _ letter: String, _ keyCode: U
   let modifiers = CarbonHotKeys.carbon([.command, .shift])
   #expect(modifiers == 768)
   #expect(CarbonHotKeys.carbon([.control, .option]) == 6144)
-  func entry(isOn: Bool) -> [String: Any] {
+  func entry(_ code: Int, isOn: Bool) -> [String: Any] {
     [
-      kHISymbolicHotKeyEnabled: isOn, kHISymbolicHotKeyCode: 21 as NSNumber,
+      kHISymbolicHotKeyEnabled: isOn, kHISymbolicHotKeyCode: code as NSNumber,
       kHISymbolicHotKeyModifiers: 768 as NSNumber,
     ]
   }
-  #expect(CarbonHotKeys.isListed(21, modifiers, in: [entry(isOn: true)]))
-  #expect(!CarbonHotKeys.isListed(21, modifiers, in: [entry(isOn: false)]))
-  #expect(!CarbonHotKeys.isListed(20, modifiers, in: [entry(isOn: true)]))
+  let enabled = Keys.enabled(in: [entry(21, isOn: true), entry(20, isOn: false), [:]])
+  #expect(enabled == [Keys(code: 21, modifiers: modifiers)])
 }
 
 @Test func windowIsReadFromTheListOfTheSystem() {

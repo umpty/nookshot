@@ -16,7 +16,8 @@ if CommandLine.arguments[1] == "hold" {
     OptionBits(
       CommandLine.arguments[2] == "exclusive" ? kEventHotKeyExclusive : kEventHotKeyNoOptions),
     &held)
-  print("holds Option Command K: \(status)")
+  print("     another program holds Option Command K, \(CommandLine.arguments[2]): \(status)")
+  fflush(stdout)
   NSApplication.shared.setActivationPolicy(.prohibited)
   NSApplication.shared.run()
 }

@@ -3,6 +3,29 @@ import Carbon.HIToolbox
 package import NookshotCore
 package import NookshotInterface
 
+/// A key and its modifiers as Carbon counts them.
+package struct Keys: Hashable {
+  package let code: UInt32
+  package let modifiers: UInt32
+
+  package init(code: UInt32, modifiers: UInt32) {
+    self.code = code
+    self.modifiers = modifiers
+  }
+
+  /// Those that are switched on in `entries`, the way the system describes its own shortcuts.
+  package static func enabled(in entries: [[String: Any]]) -> Set<Keys> {
+    Set(
+      entries.compactMap { entry in
+        guard entry[kHISymbolicHotKeyEnabled] as? Bool == true,
+          let code = (entry[kHISymbolicHotKeyCode] as? NSNumber)?.uint32Value,
+          let modifiers = (entry[kHISymbolicHotKeyModifiers] as? NSNumber)?.uint32Value
+        else { return nil }
+        return Keys(code: code, modifiers: modifiers)
+      })
+  }
+}
+
 /// Global shortcuts that need no permission.
 @MainActor
 package final class CarbonHotKeys: HotKeys {
@@ -41,14 +64,18 @@ package final class CarbonHotKeys: HotKeys {
   )
     -> Result<HotKeyRegistration, ShortcutProblem>
   {
-    hold(shortcut.keyCode(in: KeyboardMap.current), Self.carbon(shortcut.modifiers), action: action)
+    hold(
+      shortcut.keyCode(in: KeyboardMap.current), Self.carbon(shortcut.modifiers),
+      besides: Self.systemShortcuts(),
+      action: action)
   }
 
-  private func hold(_ keyCode: UInt16, _ modifiers: UInt32, action: @escaping @MainActor () -> Void)
-    -> Result<HotKeyRegistration, ShortcutProblem>
-  {
+  private func hold(
+    _ keyCode: UInt16, _ modifiers: UInt32, besides system: Set<Keys>,
+    action: @escaping @MainActor () -> Void
+  ) -> Result<HotKeyRegistration, ShortcutProblem> {
     let keyCode = UInt32(keyCode)
-    if Self.systemUses(keyCode, modifiers) { return .failure(.usedBySystem) }
+    if system.contains(Keys(code: keyCode, modifiers: modifiers)) { return .failure(.usedBySystem) }
     lastID += 1
     let id = lastID
     var reference: EventHotKeyRef?
@@ -76,8 +103,10 @@ package final class CarbonHotKeys: HotKeys {
   ) -> HotKeyRegistration {
     var held: [HotKeyRegistration] = []
     var taken: [UInt16: ShortcutProblem] = [:]
+    // Reading the list takes a few milliseconds, so once for all keys.
+    let system = Self.systemShortcuts()
     for key in Shortcut.recordable {
-      switch hold(key, Self.carbon(modifiers), action: { heard(key, nil) }) {
+      switch hold(key, Self.carbon(modifiers), besides: system, action: { heard(key, nil) }) {
       case .success(let registration): held.append(registration)
       case .failure(let problem): taken[key] = problem
       }
@@ -108,25 +137,12 @@ package final class CarbonHotKeys: HotKeys {
     return UInt32(result)
   }
 
-  /// Whether one of the shortcuts that are switched on in the settings of the system has these keys.
-  private static func systemUses(_ keyCode: UInt32, _ modifiers: UInt32) -> Bool {
+  /// The shortcuts of macOS itself that are switched on.
+  private static func systemShortcuts() -> Set<Keys> {
     var list: Unmanaged<CFArray>?
     // SAFETY: the call hands over one reference to the array, which is taken here.
-    guard unsafe CopySymbolicHotKeys(&list) == noErr,
-      let entries = unsafe list?.takeRetainedValue() as? [[String: Any]]
-    else { return false }
-    return isListed(keyCode, modifiers, in: entries)
-  }
-
-  /// Whether `entries`, as the system describes its own shortcuts, has these keys switched on.
-  package static func isListed(_ keyCode: UInt32, _ modifiers: UInt32, in entries: [[String: Any]])
-    -> Bool
-  {
-    entries.contains { entry in
-      entry[kHISymbolicHotKeyEnabled] as? Bool == true
-        && (entry[kHISymbolicHotKeyCode] as? NSNumber)?.uint32Value == keyCode
-        && (entry[kHISymbolicHotKeyModifiers] as? NSNumber)?.uint32Value == modifiers
-    }
+    guard unsafe CopySymbolicHotKeys(&list) == noErr else { return [] }
+    return Keys.enabled(in: unsafe list?.takeRetainedValue() as? [[String: Any]] ?? [])
   }
 
   private func installHandler() {
