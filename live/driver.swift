@@ -7,6 +7,18 @@ guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
   exit(2)
 }
 
+if CommandLine.arguments[1] == "hold" {
+  // Another program that keeps a combination to itself.
+  var held: EventHotKeyRef?
+  let status = RegisterEventHotKey(
+    UInt32(kVK_ANSI_K), UInt32(cmdKey | optionKey), EventHotKeyID(signature: 1, id: 1),
+    GetApplicationEventTarget(),
+    OptionBits(kEventHotKeyExclusive), &held)
+  print("holds Option Command K: \(status)")
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  NSApplication.shared.run()
+}
+
 let identifier = "io.github.umpty.nookshot"
 let pictures = URL(filePath: CommandLine.arguments[1])
 var failures = 0
@@ -253,6 +265,47 @@ func copyPreview() {
   press(kVK_ANSI_C, .maskCommand)
 }
 
+// MARK: What assistive technology finds in the application
+
+func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+  var value: AnyObject?
+  AXUIElementCopyAttributeValue(element, name as CFString, &value)
+  return value
+}
+
+func labels(_ element: AXUIElement) -> [String] {
+  [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap {
+    attribute(element, $0) as? String
+  }
+}
+
+func elements(_ element: AXUIElement, depth: Int = 0) -> [AXUIElement] {
+  guard depth < 20 else { return [] }
+  let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+  return [element] + children.flatMap { elements($0, depth: depth + 1) }
+}
+
+func settingsElements() -> [AXUIElement] {
+  guard
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first
+  else { return [] }
+  let windows = attribute(
+    AXUIElementCreateApplication(running.processIdentifier), kAXWindowsAttribute)
+  return (windows as? [AXUIElement] ?? []).flatMap { elements($0) }
+}
+
+func pressControl(_ label: String) -> Bool {
+  guard let control = settingsElements().first(where: { labels($0).contains(label) }) else {
+    return false
+  }
+  return AXUIElementPerformAction(control, kAXPressAction as CFString) == .success
+}
+
+func storedShortcuts() -> String {
+  let data = UserDefaults(suiteName: identifier)?.data(forKey: "shortcuts") ?? Data()
+  return String(decoding: data, as: UTF8.self)
+}
+
 let areaKeys = (code: kVK_ANSI_E, flags: CGEventFlags.maskCommand)
 let otherKeys: CGEventFlags = [.maskControl, .maskCommand]
 
@@ -462,10 +515,33 @@ func scenario() {
   check("opening it again shows the settings", waitFor { settings() != nil } != nil)
   wait(1.5)
   _ = reference(nil, named: "settings")
+  check("the page with the shortcuts opens", pressControl("Shortcuts"))
+  wait(1)
+  check("a shortcut can be recorded", pressControl("Shortcut for Area"))
+  wait(0.5)
+  _ = reference(nil, named: "settings-recording")
+  press(kVK_ANSI_J, .maskCommand)
+  check(
+    "the new shortcut is stored", waitFor(5) { storedShortcuts().contains("\"j\"") } != nil,
+    storedShortcuts())
+  let holder = try? Process.run(URL(filePath: CommandLine.arguments[0]), arguments: ["hold"])
+  wait(1.5)
+  _ = pressControl("Shortcut for Area")
+  wait(0.5)
+  press(kVK_ANSI_K, [.maskCommand, .maskAlternate])
+  let notice = waitFor(5) {
+    settingsElements().contains {
+      labels($0).contains { $0.contains("used by another application") }
+    }
+  }
+  check("a combination that is taken is named", notice != nil)
+  check("and the old one stays", storedShortcuts().contains("\"j\""))
+  holder?.terminate()
+  _ = reference(nil, named: "settings-after")
   press(kVK_ANSI_W, .maskCommand)
   check("Command W closes them", waitFor(3) { settings() == nil } != nil)
   check("the program in use has the keyboard back", waitFor(3) { onMain { NSApp.isActive } } != nil)
-  press(areaKeys.code, areaKeys.flags)
+  press(kVK_ANSI_J, .maskCommand)
   check("the shortcut works after that", waitFor(5) { !overlays().isEmpty } != nil)
   drag(from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))
   check("and takes an area", waitFor(5) { !previews().isEmpty } != nil)
