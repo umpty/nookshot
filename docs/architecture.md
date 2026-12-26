@@ -63,13 +63,13 @@ Out of scope: a program that already runs as the same user, which can read the h
 
 macOS 15, 26 and 27, on Apple silicon and Intel. The live tests run on Apple silicon.
 
-| Budget | Target | Measured by |
-|---|---|---|
-| From shortcut to overlay | under 150 ms, median of ten on a worker without a graphics card | `live/driver.swift` |
-| From letting go to the preview | under 250 ms on the same worker | `live/driver.swift` |
-| Processor when idle | under 0.1 s in 20 s | `live/run.sh` |
-| Memory after 15 captures | under 150 MB | `live/run.sh` |
-| Disk image | under 5 MB | `live/run.sh` |
+| Budget | Target | Measured on workers without a graphics card | By |
+|---|---|---|---|
+| From shortcut to overlay, median of ten | under 150 ms | 40 to 90 ms. The first one after a start 55 to 370 ms | `live/driver.swift` |
+| From letting go to the preview | under 250 ms | at most 43 ms | `live/driver.swift` |
+| Processor when idle for 20 s | under 0.1 s | 0.01 to 0.07 s | `live/run.sh` |
+| Memory after the live tests | under 150 MB | 36 to 45 MB | `live/run.sh` |
+| Disk image | under 5 MB | 1.1 MB | `make bundle` |
 
 ## Design tokens
 

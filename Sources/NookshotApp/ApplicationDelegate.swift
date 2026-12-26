@@ -10,7 +10,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
       hotKeys: CarbonHotKeys(),
       clipboard: SystemClipboard(pasteboard: .general),
       login: SystemLoginItem(),
-      defaults: .standard,
+      defaults: UserDefaults.standard,
       support: .applicationSupportDirectory.appending(
         path: "Nookshot", directoryHint: .isDirectory),
       caches: .cachesDirectory.appending(

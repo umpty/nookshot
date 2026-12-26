@@ -102,6 +102,14 @@ final class FakeLogin: LoginItem {
   }
 }
 
+/// Preferences that leave nothing on the machine.
+@MainActor
+final class MemoryStorage: PreferencesStorage {
+  private var values: [String: Any] = [:]
+  func object(forKey key: String) -> Any? { values[key] }
+  func set(_ value: Any?, forKey key: String) { values[key] = value }
+}
+
 /// Everything of the application except the system below it.
 @MainActor
 final class Bench {
@@ -115,12 +123,11 @@ final class Bench {
   let capturer: Capturer
   let folder: URL
   private(set) var complaints = 0
-  private let suite = "nookshot-tests-\(UUID().uuidString)"
 
   init() throws {
-    folder = FileManager.default.temporaryDirectory.appending(path: suite)
+    folder = FileManager.default.temporaryDirectory.appending(path: "nookshot-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-    let store = PreferencesStore(defaults: try #require(UserDefaults(suiteName: suite)))
+    let store = PreferencesStore(defaults: MemoryStorage())
     self.store = store
     store.update { [folder] in $0.folder = folder.appending(path: "Saved") }
     history = History(root: folder.appending(path: "History"), limit: 10)
@@ -137,7 +144,6 @@ final class Bench {
   }
 
   func tearDown() {
-    UserDefaults().removePersistentDomain(forName: suite)
     try? FileManager.default.removeItem(at: folder)
   }
 

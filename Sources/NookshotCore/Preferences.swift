@@ -39,6 +39,20 @@ package struct Preferences: Sendable, Equatable {
   package init() {}
 }
 
+/// Where preferences are kept. For the application these are the defaults of the user.
+@MainActor
+package protocol PreferencesStorage: AnyObject {
+  func object(forKey key: String) -> Any?
+  func set(_ value: Any?, forKey key: String)
+}
+
+extension UserDefaults: PreferencesStorage {}
+
+extension PreferencesStorage {
+  fileprivate func data(_ key: String) -> Data? { object(forKey: key) as? Data }
+  fileprivate func string(_ key: String) -> String? { object(forKey: key) as? String }
+}
+
 /// Keeps each preference under its own key, so that one that cannot be read does not take the others with it.
 @MainActor
 package final class PreferencesStore {
@@ -59,11 +73,11 @@ package final class PreferencesStore {
     static let hadPermission = "hadPermission"
   }
 
-  private let defaults: UserDefaults
+  private let defaults: any PreferencesStorage
   package var changed: (Preferences) -> Void = { _ in }
   package private(set) var current: Preferences
 
-  package init(defaults: UserDefaults) {
+  package init(defaults: any PreferencesStorage) {
     self.defaults = defaults
     current = Self.read(defaults)
   }
@@ -79,24 +93,24 @@ package final class PreferencesStore {
 
   package var lastArea: Area? {
     get {
-      defaults.data(forKey: Key.lastArea).flatMap { try? JSONDecoder().decode(Area.self, from: $0) }
+      defaults.data(Key.lastArea).flatMap { try? JSONDecoder().decode(Area.self, from: $0) }
     }
     set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.lastArea) }
   }
 
   /// Whether the screen could be recorded before. When it no longer can, the permission belongs to another build.
   package var hadPermission: Bool {
-    get { defaults.bool(forKey: Key.hadPermission) }
+    get { defaults.object(forKey: Key.hadPermission) as? Bool ?? false }
     set { defaults.set(newValue, forKey: Key.hadPermission) }
   }
 
-  private static func read(_ defaults: UserDefaults) -> Preferences {
+  private static func read(_ defaults: any PreferencesStorage) -> Preferences {
     var result = Preferences()
     func choice<Value: RawRepresentable>(_ key: String, _ standard: Value) -> Value
     where Value.RawValue == String {
-      defaults.string(forKey: key).flatMap { Value(rawValue: $0) } ?? standard
+      defaults.string(key).flatMap { Value(rawValue: $0) } ?? standard
     }
-    if let data = defaults.data(forKey: Key.shortcuts),
+    if let data = defaults.data(Key.shortcuts),
       let shortcuts = try? JSONDecoder().decode([Action: Shortcut].self, from: data)
     {
       result.shortcuts = shortcuts
@@ -106,10 +120,10 @@ package final class PreferencesStore {
     }
     result.previewSide = choice(Key.previewSide, result.previewSide)
     result.previewSize = choice(Key.previewSize, result.previewSize)
-    if let path = defaults.string(forKey: Key.folder), path.hasPrefix("/") {
+    if let path = defaults.string(Key.folder), path.hasPrefix("/") {
       result.folder = URL(filePath: path, directoryHint: .isDirectory)
     }
-    result.namePattern = defaults.string(forKey: Key.namePattern) ?? result.namePattern
+    result.namePattern = defaults.string(Key.namePattern) ?? result.namePattern
     result.format = choice(Key.format, result.format)
     if let value = defaults.object(forKey: Key.quality) as? Double,
       Preferences.qualities.contains(value)

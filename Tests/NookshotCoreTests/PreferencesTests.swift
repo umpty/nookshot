@@ -3,64 +3,62 @@ import Foundation
 import NookshotCore
 import Testing
 
+/// Preferences that leave nothing on the machine.
 @MainActor
-private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
-  let name = "nookshot-tests-\(UUID().uuidString)"
-  let defaults = try #require(UserDefaults(suiteName: name))
-  defer { defaults.removePersistentDomain(forName: name) }
-  try body(defaults)
+final class MemoryStorage: PreferencesStorage {
+  private var values: [String: Any] = [:]
+  func object(forKey key: String) -> Any? { values[key] }
+  func set(_ value: Any?, forKey key: String) { values[key] = value }
 }
 
 @MainActor
 @Test func preferencesSurviveARestart() throws {
-  try withDefaults { defaults in
-    let store = PreferencesStore(defaults: defaults)
-    #expect(store.current == Preferences())
-    var seen = 0
-    store.changed = { _ in seen += 1 }
-    store.update {
-      $0.shortcuts[.area] = Shortcut(keyCode: 14, character: "e", modifiers: .command)
-      $0.shortcuts[.window] = nil
-      $0.afterCapture = [.copy, .save]
-      $0.previewSide = .right
-      $0.previewSize = .large
-      $0.folder = URL(filePath: "/tmp/a b/", directoryHint: .isDirectory)
-      $0.namePattern = "{app}"
-      $0.format = .jpg
-      $0.quality = 0.5
-      $0.density = .single
-      $0.windowShadow = false
-      $0.sound = true
-      $0.historyLimit = 10
-    }
-    store.update { _ in }
-    #expect(seen == 1)
-    let area = Area(display: 3, frame: CGRect(x: 1, y: 2, width: 3, height: 4))
-    store.lastArea = area
-    store.hadPermission = true
-    let again = PreferencesStore(defaults: defaults)
-    #expect(again.current == store.current)
-    #expect(again.lastArea == area)
-    #expect(again.hadPermission)
+  let defaults = MemoryStorage()
+  let store = PreferencesStore(defaults: defaults)
+  #expect(store.current == Preferences())
+  var seen = 0
+  store.changed = { _ in seen += 1 }
+  store.update {
+    $0.shortcuts[.area] = Shortcut(keyCode: 14, character: "e", modifiers: .command)
+    $0.shortcuts[.window] = nil
+    $0.afterCapture = [.copy, .save]
+    $0.previewSide = .right
+    $0.previewSize = .large
+    $0.folder = URL(filePath: "/tmp/a b/", directoryHint: .isDirectory)
+    $0.namePattern = "{app}"
+    $0.format = .jpg
+    $0.quality = 0.5
+    $0.density = .single
+    $0.windowShadow = false
+    $0.sound = true
+    $0.historyLimit = 10
   }
+  store.update { _ in }
+  #expect(seen == 1)
+  let area = Area(display: 3, frame: CGRect(x: 1, y: 2, width: 3, height: 4))
+  store.lastArea = area
+  store.hadPermission = true
+  let again = PreferencesStore(defaults: defaults)
+  #expect(again.current == store.current)
+  #expect(again.lastArea == area)
+  #expect(again.hadPermission)
 }
 
 @MainActor
 @Test func damagedPreferenceFallsBackAlone() throws {
-  try withDefaults { defaults in
-    defaults.set(Data("nonsense".utf8), forKey: "shortcuts")
-    defaults.set("tiff", forKey: "format")
-    defaults.set(40.0, forKey: "quality")
-    defaults.set("relative", forKey: "folder")
-    defaults.set(-5, forKey: "historyLimit")
-    defaults.set(255, forKey: "afterCapture")
-    defaults.set("right", forKey: "previewSide")
-    let store = PreferencesStore(defaults: defaults)
-    var expected = Preferences()
-    expected.previewSide = .right
-    expected.afterCapture = [.preview, .copy, .save]
-    #expect(store.current == expected)
-  }
+  let defaults = MemoryStorage()
+  defaults.set(Data("nonsense".utf8), forKey: "shortcuts")
+  defaults.set("tiff", forKey: "format")
+  defaults.set(40.0, forKey: "quality")
+  defaults.set("relative", forKey: "folder")
+  defaults.set(-5, forKey: "historyLimit")
+  defaults.set(255, forKey: "afterCapture")
+  defaults.set("right", forKey: "previewSide")
+  let store = PreferencesStore(defaults: defaults)
+  var expected = Preferences()
+  expected.previewSide = .right
+  expected.afterCapture = [.preview, .copy, .save]
+  #expect(store.current == expected)
 }
 
 @Test func previewsStackFromTheCorner() {
