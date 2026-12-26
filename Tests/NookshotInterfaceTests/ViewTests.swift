@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import NookshotCore
 import NookshotInterface
+import SwiftUI
 import Testing
 
 @MainActor
@@ -402,6 +403,37 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
             view, named: "settings-\(page.rawValue)-\(suffix)", appearance: appearance)
         }
       }
+    }
+  }
+
+  @Test func controlsChangeThePreferences() async throws {
+    try await withBench { bench in
+      let model = model(bench)
+      let copies = model.contains(.copy)
+      #expect(!copies.wrappedValue)
+      copies.wrappedValue = true
+      model.contains(.preview).wrappedValue = false
+      #expect(bench.store.current.afterCapture == .copy)
+      let side = model.binding(\.previewSide)
+      side.wrappedValue = .right
+      #expect(side.wrappedValue == .right)
+      #expect(bench.store.current.previewSide == .right)
+    }
+  }
+
+  @Test func firstClickOnACardCounts() async throws {
+    try await withBench { bench in
+      await bench.capturer.take(.screen)
+      let card = try #require(bench.previews.entries.first?.card)
+      #expect(card.acceptsFirstMouse(for: nil))
+      card.setHovered(true)
+      card.mouseExited(with: try mouse(.mouseMoved, 0, 0))
+      #expect(bench.hotKeys.active.isEmpty)
+      let picture = DisplayPicture(
+        display: bench.screen.displays[0],
+        picture: try Pictures.desktop(size: CGSize(width: 40, height: 30), scale: 2))
+      #expect(
+        OverlayView(display: picture.display, picture: picture.picture).acceptsFirstMouse(for: nil))
     }
   }
 

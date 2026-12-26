@@ -197,13 +197,13 @@ struct Pixels: Equatable {
     self.bytes = bytes
   }
 
-  /// The share of pixels that differ by more than two steps, below the first `skip` rows.
-  func difference(to other: Pixels, skippingRows skip: Int = 0) -> Double {
+  /// The share of pixels that differ by more than `steps`, below the first `skip` rows.
+  func difference(to other: Pixels, skippingRows skip: Int = 0, steps: Int = 2) -> Double {
     guard width == other.width, height == other.height else { return 1 }
     var different = 0
     for pixel in (skip * width)..<(width * height) {
       let isSame = (0..<3).allSatisfy {
-        abs(Int(bytes[pixel * 4 + $0]) - Int(other.bytes[pixel * 4 + $0])) <= 2
+        abs(Int(bytes[pixel * 4 + $0]) - Int(other.bytes[pixel * 4 + $0])) <= steps
       }
       if !isSame { different += 1 }
     }
@@ -398,7 +398,8 @@ func scenario() {
       && window?.bytes[3] ?? 255 < 128,
     "\(window?.width ?? 0)x\(window?.height ?? 0) for \(size)")
 
-  // An open menu is in the picture.
+  // An open menu is in the picture, with its shadow. The system draws a shadow with noise of up to five steps.
+  let shadowNoise = 6
   DispatchQueue.main.async {
     MainActor.assumeIsolated {
       let menu = NSMenu()
@@ -420,8 +421,9 @@ func scenario() {
     copyPreview()
     _ = waitFor { previews().isEmpty }
     let menu = copied(named: "menu")
-    let menuDifference = menu.flatMap { menu in open.map { menu.difference(to: $0) } } ?? 1
-    check("an open menu is in the picture", menuDifference < 0.02, "differs \(menuDifference)")
+    let menuDifference =
+      menu.flatMap { menu in open.map { menu.difference(to: $0, steps: shadowNoise) } } ?? 1
+    check("an open menu is in the picture", menuDifference < 0.01, "differs \(menuDifference)")
   }
   press(kVK_Escape)
   wait(0.5)

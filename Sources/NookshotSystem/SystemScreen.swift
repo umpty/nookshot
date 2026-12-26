@@ -19,22 +19,45 @@ private struct Content: @unchecked Sendable {
 private struct Order: @unchecked Sendable {
   // SAFETY: made on the main actor, handed over once and not touched there again.
   let filter: SCContentFilter
-  let configuration: SCStreamConfiguration
+  let size: CGSize
+  let shadow: Bool
 
-  func image() async throws -> CGImage {
-    try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+  /// A display. The older call leaves out the shadows of windows and menus on some systems.
+  func display() async throws -> CGImage {
+    guard #available(macOS 26.0, *) else { return try await window() }
+    let configuration = SCScreenshotConfiguration()
+    configuration.width = Int(size.width)
+    configuration.height = Int(size.height)
+    configuration.showsCursor = false
+    configuration.ignoreShadows = !shadow
+    let output = try await SCScreenshotManager.captureScreenshot(
+      contentFilter: filter, configuration: configuration)
+    guard let image = output.sdrImage else { throw Problem.noPicture }
+    return image
   }
+
+  /// A window at the upper left of a picture of `size`, which is not scaled when it is large enough.
+  func window() async throws -> CGImage {
+    let configuration = SCStreamConfiguration()
+    configuration.width = Int(size.width)
+    configuration.height = Int(size.height)
+    configuration.showsCursor = false
+    configuration.captureResolution = .best
+    configuration.ignoreShadowsSingleWindow = !shadow
+    return try await SCScreenshotManager.captureImage(
+      contentFilter: filter, configuration: configuration)
+  }
+}
+
+private enum Problem: Error {
+  case noDisplay
+  case noWindow
+  case noPicture
 }
 
 /// Takes its pictures from the real screen.
 @MainActor
 package final class SystemScreen: ScreenSource {
-  private enum Problem: Error {
-    case noDisplay
-    case noWindow
-    case noPicture
-  }
-
   private static let shadowRoom: CGFloat = 240
   private static let resetTool = URL(filePath: "/usr/bin/tccutil")
   private var content: Task<Content, any Error>?
@@ -102,17 +125,15 @@ package final class SystemScreen: ScreenSource {
       }
       let filter = SCContentFilter(display: source, excludingWindows: floating)
       filter.includeMenuBar = true
-      let configuration = SCStreamConfiguration()
-      configuration.width = Int((display.frame.width * display.scale).rounded())
-      configuration.height = Int((display.frame.height * display.scale).rounded())
-      configuration.showsCursor = false
-      configuration.captureResolution = .best
-      return (display, Order(filter: filter, configuration: configuration))
+      let size = CGSize(
+        width: (display.frame.width * display.scale).rounded(),
+        height: (display.frame.height * display.scale).rounded())
+      return (display, Order(filter: filter, size: size, shadow: true))
     }
     let running = orders.map { display, order in
       Task {
         DisplayPicture(
-          display: display, picture: Bitmap(image: try await order.image(), scale: display.scale))
+          display: display, picture: Bitmap(image: try await order.display(), scale: display.scale))
       }
     }
     var pictures: [DisplayPicture] = []
@@ -127,16 +148,13 @@ package final class SystemScreen: ScreenSource {
     }
     let filter = SCContentFilter(desktopIndependentWindow: source)
     let scale = CGFloat(filter.pointPixelScale)
-    let configuration = SCStreamConfiguration()
     // A picture without room for the shadow shows the window smaller. What is left over is cut off again.
     let room = shadow ? Self.shadowRoom : 0
-    configuration.width = Int(((filter.contentRect.width + room) * scale).rounded())
-    configuration.height = Int(((filter.contentRect.height + room) * scale).rounded())
-    configuration.showsCursor = false
-    configuration.captureResolution = .best
-    configuration.ignoreShadowsSingleWindow = !shadow
-    let picture = Bitmap(
-      image: try await Order(filter: filter, configuration: configuration).image(), scale: scale)
+    let size = CGSize(
+      width: ((filter.contentRect.width + room) * scale).rounded(),
+      height: ((filter.contentRect.height + room) * scale).rounded())
+    let order = Order(filter: filter, size: size, shadow: shadow)
+    let picture = Bitmap(image: try await order.window(), scale: scale)
     return shadow ? try await Self.trim(picture) : picture
   }
 

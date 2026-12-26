@@ -32,7 +32,7 @@ package final class SettingsModel {
     preferences = store.current
   }
 
-  func binding<Value>(_ path: WritableKeyPath<Preferences, Value>) -> Binding<Value> {
+  package func binding<Value>(_ path: WritableKeyPath<Preferences, Value>) -> Binding<Value> {
     Binding {
       self.preferences[keyPath: path]
     } set: { value in
@@ -40,7 +40,7 @@ package final class SettingsModel {
     }
   }
 
-  func contains(_ option: AfterCapture) -> Binding<Bool> {
+  package func contains(_ option: AfterCapture) -> Binding<Bool> {
     Binding {
       self.preferences.afterCapture.contains(option)
     } set: { isOn in

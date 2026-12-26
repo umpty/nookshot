@@ -17,7 +17,15 @@ People who show others what is on their screen: support, developers, designers, 
 
 ## Prior art
 
-PRIORART
+The three open ones were installed on a worker with macOS 27.0 and an area was started in each. The paid one was judged from its public pages.
+
+| Tool | Used or read | Gets right | Gets wrong | We take |
+|---|---|---|---|---|
+| CleanShot X | Read, its public pages | Freezes the screen. A preview in the corner that is dragged, copied or swiped away. An editor with one key for each tool | Paid. Accounts, uploads and dozens of settings around the daily use | The preview in the corner, the order of the steps |
+| Snapzy 2.3 (BSD) | Used | The most complete one, with a preview and an editor | 105 MB. Starts with an introduction over the whole screen, which used a processor core for as long as it was open. Its users report a stuck pointer from its tap on the keyboard | Its issues, as a list of traps |
+| Capso 1.4 (MIT) | Used | 27 MB, 19 MB of memory, overlay after 106 to 224 ms | Translation, uploads and PDF next to the picture. Its overlay starts with a magnifier and a mode of its own | How fast an overlay has to be at least |
+| macshot 4.4 (GPL), its offline edition | Used | Everything in one overlay, 33 MB of memory | Marks up on the overlay, so the screen is covered until everything is done. No copy of its code can be used here | Nothing |
+| Flameshot (GPL), Kap (MIT) | Read, their issues | Flameshot marks up quickly, Kap made small recordings easy | Flameshot is reported to shift the picture on macOS, Kap not to work on current versions | Nothing |
 
 What their users report most often, from the open and closed issues of these projects, is a list of traps. Each one is a rule here, and a test where a machine can check it:
 
@@ -25,6 +33,7 @@ What their users report most often, from the open and closed issues of these pro
 - Pictures without their density, shown at twice their size elsewhere. Ours always carry it.
 - Washed out colours from displays with their own profile. Ours are converted to sRGB and tagged.
 - One copy that writes the clipboard twice, or adds a file path that other programs paste instead. Ours writes one picture in one format.
+- Windows and menus without their shadows. The older call of ScreenCaptureKit leaves them out of a picture of a display on macOS 27, found here by comparing with the tool of the system.
 - The preview in the next picture, a first click on it that is ignored, and a card that closes before the other program has the file.
 - A permission that is lost with every update and then asks forever.
 
