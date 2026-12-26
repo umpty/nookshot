@@ -17,41 +17,44 @@ let package = Package(
   name: "nookshot",
   platforms: [.macOS(.v15)],
   products: [
-    .library(
-      name: "Nookshot",
-      targets: ["Nookshot"]
-    ),
     .executable(
       name: "nookshot",
-      targets: ["NookshotCLI"]
-    ),
-  ],
-  dependencies: [
-    .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
-    .package(url: "https://github.com/apple/swift-system", from: "1.9.1"),
+      targets: ["NookshotApp"]
+    )
   ],
   targets: [
     .target(
-      name: "Nookshot",
+      name: "NookshotCore",
+      swiftSettings: settings
+    ),
+    .target(
+      name: "NookshotInterface",
+      dependencies: ["NookshotCore"],
+      swiftSettings: settings
+    ),
+    .target(
+      name: "NookshotSystem",
+      dependencies: ["NookshotCore", "NookshotInterface"],
       swiftSettings: settings
     ),
     .executableTarget(
-      name: "NookshotCLI",
-      dependencies: [
-        "Nookshot",
-        .product(name: "ArgumentParser", package: "swift-argument-parser"),
-        .product(name: "SystemPackage", package: "swift-system"),
-      ],
+      name: "NookshotApp",
+      dependencies: ["NookshotCore", "NookshotInterface", "NookshotSystem"],
       swiftSettings: settings
     ),
     .testTarget(
-      name: "NookshotTests",
-      dependencies: ["Nookshot"],
+      name: "NookshotCoreTests",
+      dependencies: ["NookshotCore"],
       swiftSettings: settings
     ),
     .testTarget(
-      name: "NookshotCLITests",
-      dependencies: ["NookshotCLI"],
+      name: "NookshotInterfaceTests",
+      dependencies: ["NookshotCore", "NookshotInterface"],
+      swiftSettings: settings
+    ),
+    .testTarget(
+      name: "NookshotSystemTests",
+      dependencies: ["NookshotCore", "NookshotInterface", "NookshotSystem", "NookshotApp"],
       swiftSettings: settings
     ),
   ],
