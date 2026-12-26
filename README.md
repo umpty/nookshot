@@ -12,7 +12,7 @@ Needs macOS 15 or newer. Open the disk image and drag Nookshot to Applications. 
 
 The application is not signed with an Apple certificate. When the disk image was downloaded with a browser, macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
 
-At the first start Nookshot asks for Screen & System Audio Recording, the one permission it needs. Click Allow, switch Nookshot on in System Settings, and click Reopen. After an update macOS wants this again, because the permission belongs to one build.
+At the first start Nookshot asks for Screen & System Audio Recording, the one permission it needs. Click Allow, switch Nookshot on in System Settings, and click Reopen. At the first capture, and about once a month after that, macOS asks whether Nookshot may go on. After an update macOS wants this again, because the permission belongs to one build.
 
 ## Usage
 

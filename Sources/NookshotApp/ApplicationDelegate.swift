@@ -62,7 +62,12 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
       await refreshRecent()
       Self.dragFolder.removeContents(olderThan: Self.oldestDragFile)
     }
-    if screen.isAllowed { screen.ownWindowsChanged() } else { permissionWindow.show() }
+    if screen.isAllowed {
+      store.hadPermission = true
+      screen.ownWindowsChanged()
+    } else {
+      permissionWindow.show()
+    }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool

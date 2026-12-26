@@ -88,7 +88,7 @@ package final class Previews {
       NSAnimationContext.runAnimationGroup { context in
         context.duration = Theme.Duration.leave
         context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        entry.panel.animator().setFrameOrigin(outside)
+        entry.panel.animator().setFrame(CGRect(origin: outside, size: entry.panel.frame.size), display: true)
         entry.panel.animator().alphaValue = 0
       } completionHandler: {
         MainActor.assumeIsolated { entry.panel.close() }
@@ -142,7 +142,7 @@ package final class Previews {
       NSAnimationContext.runAnimationGroup { context in
         context.duration = Theme.Duration.enter
         context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        entry.panel.animator().setFrameOrigin(origin)
+        entry.panel.animator().setFrame(CGRect(origin: origin, size: entry.panel.frame.size), display: true)
       }
     } else {
       entry.panel.setFrameOrigin(origin)
