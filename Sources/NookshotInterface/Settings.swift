@@ -264,8 +264,7 @@ package final class SettingsWindow {
       ?? NSView()
   }
 
-  package func show(_ page: SettingsPage) {
+  package func select(_ page: SettingsPage) {
     tabs.selectedTabViewItemIndex = SettingsPage.allCases.firstIndex(of: page) ?? 0
-    window.present()
   }
 }

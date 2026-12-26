@@ -96,6 +96,20 @@ import Testing
     }
   }
 
+  @Test func nextShortcutDoesNotWaitForSaving() async throws {
+    try await withBench { bench in
+      bench.store.update { $0.afterCapture = [.preview, .copy, .save] }
+      let first = Task { await bench.capturer.take(.screen) }
+      try await until { bench.previews.entries.count == 1 }
+      let second = Task { await bench.capturer.take(.screen) }
+      await first.value
+      await second.value
+      #expect(bench.previews.entries.count == 2)
+      #expect(bench.clipboard.written.count == 2)
+      #expect(bench.savedFiles().count == 2)
+    }
+  }
+
   @Test func repeatTakesTheSameAreaWithoutAsking() async throws {
     try await withBench { bench in
       try await bench.takeArea(from: CGPoint(x: 10, y: 10), to: CGPoint(x: 110, y: 60))
@@ -232,6 +246,14 @@ import Testing
       bench.previews.act(entry.id, .save)
       try await until { entry.card.messageText == "No folder deep" }
       #expect(bench.previews.entries.count == 1)
+    }
+  }
+
+  @Test func captureThatCannotBeKeptSaysSo() async throws {
+    try await withBench { bench in
+      try Data().write(to: bench.folder.appending(path: "History"))
+      let entry = try await card(bench)
+      try await until { entry.card.messageText == "Not kept in Recent" }
     }
   }
 

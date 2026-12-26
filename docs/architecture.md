@@ -15,9 +15,9 @@ It never opens a network connection. The live tests look for one.
 | Component | Responsible for | May depend on |
 |---|---|---|
 | `NookshotCore` | Values and rules: pictures and files, the selection, shortcuts, names, preferences, history. No windows | The system frameworks for pictures and files |
-| `NookshotInterface` | Views, windows, and `Capturer`, which carries out a capture from shortcut to preview. Reaches the system only through the protocols in `Platform.swift` | `NookshotCore` |
+| `NookshotInterface` | Views, windows, `Capturer`, which carries out a capture from shortcut to preview, and `Application`, which connects the parts. Reaches the system only through the protocols in `Platform.swift` | `NookshotCore` |
 | `NookshotSystem` | The real screen, hot keys, clipboard, keyboard layout and login item. The only target with unsafe code, apart from two marked lines | `NookshotCore`, `NookshotInterface` |
-| `NookshotApp` | Puts the parts together and starts them | All |
+| `NookshotApp` | Hands the real system to `Application` and starts it | All |
 
 Everything above the protocols is tested with made pictures and without a window on a screen. What is below them is tested by the live tests in `live/`, which use the packaged application on a worker.
 
@@ -42,6 +42,8 @@ The history is readable by its owner only, holds the last 50 captures unless set
 **A window.** The same, but a click takes the window by itself, without what covers it, with or without its shadow. When it closed in the meantime it is cut out of the frozen picture.
 
 **A preview.** A panel that never takes the keyboard. While the pointer is on it, its keys are registered as hot keys, and released when it leaves. So they work without taking the focus from the program in use. The windows of previews are left out of every picture by their number.
+
+**The list of windows can be a moment behind.** A panel that was just shown is missing in it for a few milliseconds, and would then be in the picture. So a list is only used when it has every panel that is on the screen.
 
 **Pictures of the screen are asked for in two steps.** Listing what is on the screen takes about 10 ms, and is done whenever a window of ours appears, so a capture only waits for the picture.
 

@@ -32,6 +32,7 @@ package final class Capturer {
 
   package var needsPermission: () -> Void = {}
   package var playSound: () -> Void = {}
+  package var historyChanged: () -> Void = {}
   package var complain: () -> Void = { NSSound.beep() }
   package var now: () -> Date = { Date() }
   package var frontApplication: () -> String? = {
@@ -65,78 +66,96 @@ package final class Capturer {
     guard screen.isAllowed else { return needsPermission() }
     store.hadPermission = true
     isBusy = true
-    defer { isBusy = false }
-    let application = frontApplication()
+    let shot: Shot?
     do {
-      switch action {
-      case .area: try await choose(.area, application: application)
-      case .window: try await choose(.window, application: application)
-      case .screen: try await takeScreen(application: application)
-      case .repeatArea: try await repeatArea(application: application)
-      }
+      shot = try await shoot(action, application: frontApplication())
+      isBusy = false
     } catch {
-      if !screen.isAllowed { needsPermission() } else { complain() }
+      isBusy = false
+      return screen.isAllowed ? complain() : needsPermission()
+    }
+    guard let shot else { return }
+    do { try await finish(shot) } catch { complain() }
+  }
+
+  /// A picture of the screen and the part of it to keep.
+  private struct Shot {
+    let source: Bitmap
+    let crop: CGRect?
+    let application: String?
+    let display: CGDirectDisplayID
+  }
+
+  private func shoot(_ action: Action, application: String?) async throws -> Shot? {
+    switch action {
+    case .area: try await choose(.area, application: application)
+    case .window: try await choose(.window, application: application)
+    case .screen: try await shootScreen(application: application)
+    case .repeatArea: try await repeatArea(application: application)
     }
   }
 
-  private func choose(_ mode: TargetSelector.Mode, application: String?) async throws {
+  private func choose(_ mode: TargetSelector.Mode, application: String?) async throws -> Shot? {
     let windows = screen.windows()
     let pictures = try await screen.pictures(of: screen.displays.map(\.id))
     switch await overlay.choose(mode, on: pictures, windows: windows, pointer: screen.pointer) {
-    case .cancelled: return
+    case .cancelled: return nil
     case .area(let area):
-      guard let source = pictures.first(where: { $0.display.id == area.display }) else { return }
+      guard let source = pictures.first(where: { $0.display.id == area.display }) else {
+        return nil
+      }
       store.lastArea = area
-      try await finish(
-        source.picture, crop: source.display.pixels(of: area.frame), application: application,
-        on: area.display)
+      return Shot(
+        source: source.picture, crop: source.display.pixels(of: area.frame),
+        application: application,
+        display: area.display)
     case .window(let window):
-      let display = pictures.first { $0.display.frame.intersects(window.frame) } ?? pictures.first
-      guard let display else { return }
+      let source = pictures.first { $0.display.frame.intersects(window.frame) } ?? pictures.first
+      guard let source else { return nil }
       do {
         let picture = try await screen.picture(of: window, shadow: store.current.windowShadow)
-        try await finish(
-          picture, crop: nil, application: window.application, on: display.display.id)
+        return Shot(
+          source: picture, crop: nil, application: window.application, display: source.display.id)
       } catch {
         // The window can be gone by now. The frozen picture still has it.
-        let crop = display.display.pixels(of: window.frame.intersection(display.display.frame))
-        try await finish(
-          display.picture, crop: crop, application: window.application, on: display.display.id)
+        let crop = source.display.pixels(of: window.frame.intersection(source.display.frame))
+        return Shot(
+          source: source.picture, crop: crop, application: window.application,
+          display: source.display.id)
       }
     }
   }
 
-  private func takeScreen(application: String?) async throws {
+  private func shootScreen(application: String?) async throws -> Shot? {
     let pointer = screen.pointer
     guard
       let display = screen.displays.first(where: { $0.frame.contains(pointer) })
         ?? screen.displays.first,
       let picture = try await screen.pictures(of: [display.id]).first
-    else { return }
-    try await finish(picture.picture, crop: nil, application: application, on: display.id)
+    else { return nil }
+    return Shot(source: picture.picture, crop: nil, application: application, display: display.id)
   }
 
-  private func repeatArea(application: String?) async throws {
+  private func repeatArea(application: String?) async throws -> Shot? {
     guard let area = store.lastArea,
       let display = screen.displays.first(where: { $0.id == area.display }),
       display.frame.contains(area.frame)
     else { return try await choose(.area, application: application) }
-    guard let picture = try await screen.pictures(of: [display.id]).first else { return }
-    try await finish(
-      picture.picture, crop: display.pixels(of: area.frame), application: application,
-      on: display.id)
+    guard let picture = try await screen.pictures(of: [display.id]).first else { return nil }
+    return Shot(
+      source: picture.picture, crop: display.pixels(of: area.frame), application: application,
+      display: display.id)
   }
 
-  private func finish(
-    _ source: Bitmap, crop: CGRect?, application: String?, on display: CGDirectDisplayID
-  ) async throws {
+  private func finish(_ shot: Shot) async throws {
     let preferences = store.current
-    let (picture, thumbnail) = try await Self.prepare(source, crop: crop, preferences: preferences)
-    let capture = Capture(date: now(), application: application, picture: picture)
+    let (picture, thumbnail) = try await Self.prepare(
+      shot.source, crop: shot.crop, preferences: preferences)
+    let capture = Capture(date: now(), application: shot.application, picture: picture)
     if preferences.sound { playSound() }
     jobs[capture.id] = start(capture, preferences: preferences, isNew: true)
     if preferences.afterCapture.contains(.preview) {
-      previews.show(id: capture.id, thumbnail: thumbnail, on: display)
+      previews.show(id: capture.id, thumbnail: thumbnail, on: shot.display)
     }
     if preferences.afterCapture.contains(.copy) { await copy(capture.id, closes: false) }
     if preferences.afterCapture.contains(.save) { await save(capture.id, closes: false) }
@@ -166,7 +185,15 @@ package final class Capturer {
         return try FolderWriter(folder: folder).write(
           data, name: name, type: preferences.format.rawValue)
       },
-      stored: Task { if isNew { try? await history.add(capture) } }
+      stored: Task { [weak self] in
+        guard isNew else { return }
+        do {
+          try await history.add(capture)
+          self?.historyChanged()
+        } catch {
+          self?.previews.say("Not kept in Recent", on: capture.id, isProblem: true)
+        }
+      }
     )
   }
 
@@ -230,6 +257,7 @@ package final class Capturer {
     Task {
       await job?.stored.value
       try? await history.remove(id)
+      historyChanged()
       if let file = try? await job?.file.value {
         try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
       }
