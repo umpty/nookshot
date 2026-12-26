@@ -440,6 +440,7 @@ func scenario() {
   check("a swipe to the edge closes the preview", waitFor(3) { previews().isEmpty } != nil)
 
   card = takeOne()
+  let shown = reference(menuArea, named: "drop-expected")
   let target = CGPoint(x: 910, y: 200)
   drag(from: center(card), to: target, steps: 40, release: false)
   wait(0.5)
@@ -450,7 +451,7 @@ func scenario() {
   let isDropped = waitFor(8) { onMain { Stage.shared.target.received != nil } } != nil
   let received = onMain { Stage.shared.target.received }
   check(
-    "dragging out gives the file", isDropped && received?.pixels == moved,
+    "dragging out gives the file", isDropped && received?.pixels == shown,
     "\(received?.name ?? "nothing arrived")")
   check("the preview closes after the drop", waitFor(3) { previews().isEmpty } != nil)
   closePreviews()

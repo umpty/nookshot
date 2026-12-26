@@ -20,6 +20,14 @@ final class QuietPanel: NSPanel {
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
   }
 
+  /// The numbers of the panels that are on the screen. They do not belong in a picture.
+  static var shown: Set<CGWindowID> {
+    Set(
+      NSApplication.shared.windows.filter { $0 is QuietPanel && $0.isVisible }.map {
+        CGWindowID($0.windowNumber)
+      })
+  }
+
   override var canBecomeKey: Bool { takesKeys }
   override var canBecomeMain: Bool { false }
 }
@@ -95,6 +103,11 @@ package final class Overlay {
     answer?.resume(returning: outcome)
     answer = nil
   }
+}
+
+extension NSApplication {
+  /// The numbers of the previews and overlays that are on the screen.
+  package static var ownPanels: Set<CGWindowID> { QuietPanel.shown }
 }
 
 /// AppKit counts from the lower left of the main display, the rest of the system from its upper left.

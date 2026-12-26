@@ -59,6 +59,7 @@ private enum Problem: Error {
 @MainActor
 package final class SystemScreen: ScreenSource {
   private static let shadowRoom: CGFloat = 240
+  private static let mostLookups = 5
   private static let resetTool = URL(filePath: "/usr/bin/tccutil")
   private var content: Task<Content, any Error>?
 
@@ -110,8 +111,10 @@ package final class SystemScreen: ScreenSource {
   }
 
   package func pictures(of displays: [CGDirectDisplayID]) async throws -> [DisplayPicture] {
+    let own = NSApplication.ownPanels
     var content = try await currentContent()
-    if !Set(displays).isSubset(of: content.displays.map(\.displayID)) {
+    // A panel that was shown a moment ago can be missing in the list, and would then be in the picture.
+    for _ in 0..<Self.mostLookups where !content.lists(displays, own) {
       self.content = nil
       content = try await currentContent()
     }
@@ -161,6 +164,13 @@ package final class SystemScreen: ScreenSource {
   @concurrent
   private static func trim(_ picture: Bitmap) async throws -> Bitmap {
     try picture.trimmed()
+  }
+}
+
+extension SCShareableContent {
+  fileprivate func lists(_ displays: [CGDirectDisplayID], _ panels: Set<CGWindowID>) -> Bool {
+    Set(displays).isSubset(of: self.displays.map(\.displayID))
+      && panels.isSubset(of: windows.map(\.windowID))
   }
 }
 
