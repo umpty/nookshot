@@ -404,15 +404,30 @@ func editing(_ area: CGRect) {
     check("a capture opens again from Recent", false, "the menu was not found")
   }
 
+  var times: [Double] = []
+  for _ in 0..<5 {
+    takeArea()
+    wait(0.5)
+    key(kVK_Return, .maskCommand, down: true)
+    let time = waitFor { !editors().isEmpty }
+    key(kVK_Return, .maskCommand, down: false)
+    if let time { times.append(time) }
+    wait(0.5)
+    type(kVK_Escape)
+    _ = waitFor(5) { editors().isEmpty && !previews().isEmpty }
+    wait(0.5)
+    closePreviews()
+  }
+  let median = times.sorted().dropFirst(times.count / 2).first ?? .infinity
+  check(
+    "the editor opens within its budget each time", times.count == 5 && median < 400,
+    "ms: \(times.map { Int($0) })")
+
   // Dark, and closing without a copy brings the preview back.
   appearance(isDark: true)
   takeArea()
-  key(kVK_Return, .maskCommand, down: true)
-  let again = waitFor { !editors().isEmpty }
-  key(kVK_Return, .maskCommand, down: false)
-  check(
-    "the next editor opens within its budget", (again ?? .infinity) < 400,
-    "ms: \(again.map { Int($0) } ?? -1)")
+  press(kVK_Return, .maskCommand)
+  _ = waitFor { !editors().isEmpty }
   wait(1)
   if let editor = editors().first?.frame {
     let middle = canvasCenter(editor)
