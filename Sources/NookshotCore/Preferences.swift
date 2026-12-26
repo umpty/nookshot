@@ -1,0 +1,142 @@
+package import Foundation
+
+package struct AfterCapture: OptionSet, Sendable, Codable {
+  package let rawValue: Int
+  package init(rawValue: Int) { self.rawValue = rawValue }
+  package static let preview = AfterCapture(rawValue: 1)
+  package static let copy = AfterCapture(rawValue: 2)
+  package static let save = AfterCapture(rawValue: 4)
+}
+
+package enum PreviewSide: String, Sendable, CaseIterable, Codable {
+  case left
+  case right
+}
+
+package enum PreviewSize: String, Sendable, CaseIterable, Codable {
+  case small
+  case medium
+  case large
+}
+
+package struct Preferences: Sendable, Equatable {
+  package var shortcuts = [Action: Shortcut].standard
+  package var afterCapture: AfterCapture = .preview
+  package var previewSide = PreviewSide.left
+  package var previewSize = PreviewSize.medium
+  package var folder = URL.picturesDirectory
+  package var namePattern = NamePattern.standard
+  package var format = BitmapFormat.png
+  package var quality = 0.9
+  package var density = Density.full
+  package var windowShadow = true
+  package var sound = false
+  package var historyLimit = 50
+
+  package static let historyLimits = [0, 10, 50, 200, 1000]
+  package static let qualities = 0.3...1.0
+
+  package init() {}
+}
+
+/// Keeps each preference under its own key, so that one that cannot be read does not take the others with it.
+@MainActor
+package final class PreferencesStore {
+  private enum Key {
+    static let shortcuts = "shortcuts"
+    static let afterCapture = "afterCapture"
+    static let previewSide = "previewSide"
+    static let previewSize = "previewSize"
+    static let folder = "folder"
+    static let namePattern = "namePattern"
+    static let format = "format"
+    static let quality = "quality"
+    static let density = "density"
+    static let windowShadow = "windowShadow"
+    static let sound = "sound"
+    static let historyLimit = "historyLimit"
+    static let lastArea = "lastArea"
+    static let hadPermission = "hadPermission"
+  }
+
+  private let defaults: UserDefaults
+  package var changed: (Preferences) -> Void = { _ in }
+  package private(set) var current: Preferences
+
+  package init(defaults: UserDefaults) {
+    self.defaults = defaults
+    current = Self.read(defaults)
+  }
+
+  package func update(_ change: (inout Preferences) -> Void) {
+    var next = current
+    change(&next)
+    guard next != current else { return }
+    current = next
+    write(next)
+    changed(next)
+  }
+
+  package var lastArea: Area? {
+    get {
+      defaults.data(forKey: Key.lastArea).flatMap { try? JSONDecoder().decode(Area.self, from: $0) }
+    }
+    set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.lastArea) }
+  }
+
+  /// Whether the screen could be recorded before. When it no longer can, the permission belongs to another build.
+  package var hadPermission: Bool {
+    get { defaults.bool(forKey: Key.hadPermission) }
+    set { defaults.set(newValue, forKey: Key.hadPermission) }
+  }
+
+  private static func read(_ defaults: UserDefaults) -> Preferences {
+    var result = Preferences()
+    func choice<Value: RawRepresentable>(_ key: String, _ standard: Value) -> Value
+    where Value.RawValue == String {
+      defaults.string(forKey: key).flatMap { Value(rawValue: $0) } ?? standard
+    }
+    if let data = defaults.data(forKey: Key.shortcuts),
+      let shortcuts = try? JSONDecoder().decode([Action: Shortcut].self, from: data)
+    {
+      result.shortcuts = shortcuts
+    }
+    if let value = defaults.object(forKey: Key.afterCapture) as? Int {
+      result.afterCapture = AfterCapture(rawValue: value).intersection([.preview, .copy, .save])
+    }
+    result.previewSide = choice(Key.previewSide, result.previewSide)
+    result.previewSize = choice(Key.previewSize, result.previewSize)
+    if let path = defaults.string(forKey: Key.folder), path.hasPrefix("/") {
+      result.folder = URL(filePath: path, directoryHint: .isDirectory)
+    }
+    result.namePattern = defaults.string(forKey: Key.namePattern) ?? result.namePattern
+    result.format = choice(Key.format, result.format)
+    if let value = defaults.object(forKey: Key.quality) as? Double,
+      Preferences.qualities.contains(value)
+    {
+      result.quality = value
+    }
+    result.density = choice(Key.density, result.density)
+    result.windowShadow = defaults.object(forKey: Key.windowShadow) as? Bool ?? result.windowShadow
+    result.sound = defaults.object(forKey: Key.sound) as? Bool ?? result.sound
+    if let value = defaults.object(forKey: Key.historyLimit) as? Int, 0...10_000 ~= value {
+      result.historyLimit = value
+    }
+    return result
+  }
+
+  private func write(_ value: Preferences) {
+    defaults.set(try? JSONEncoder().encode(value.shortcuts), forKey: Key.shortcuts)
+    defaults.set(value.afterCapture.rawValue, forKey: Key.afterCapture)
+    defaults.set(value.previewSide.rawValue, forKey: Key.previewSide)
+    defaults.set(value.previewSize.rawValue, forKey: Key.previewSize)
+    defaults.set(value.folder.path(percentEncoded: false), forKey: Key.folder)
+    defaults.set(value.namePattern, forKey: Key.namePattern)
+    defaults.set(value.format.rawValue, forKey: Key.format)
+    defaults.set(value.quality, forKey: Key.quality)
+    defaults.set(value.density.rawValue, forKey: Key.density)
+    defaults.set(value.windowShadow, forKey: Key.windowShadow)
+    defaults.set(value.sound, forKey: Key.sound)
+    defaults.set(value.historyLimit, forKey: Key.historyLimit)
+  }
+}

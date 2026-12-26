@@ -1,0 +1,116 @@
+package import AppKit
+package import NookshotCore
+import SwiftUI
+
+/// Shows a combination and records a new one after a click.
+package final class ShortcutRecorder: NSButton {
+  package var shortcut: Shortcut? { didSet { refresh() } }
+  package var character: (UInt16) -> String? = { _ in nil }
+  package var recorded: (Shortcut?) -> Void = { _ in }
+  package var recording: (Bool) -> Void = { _ in }
+  private var isRecording = false
+
+  package init(name: String) {
+    super.init(frame: .zero)
+    bezelStyle = .rounded
+    font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+    target = self
+    action = #selector(begin)
+    setAccessibilityLabel("Shortcut for \(name)")
+    refresh()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  package override var acceptsFirstResponder: Bool { true }
+  package override var intrinsicContentSize: NSSize {
+    NSSize(width: Theme.Size.fieldWidth, height: super.intrinsicContentSize.height)
+  }
+
+  private func refresh() {
+    title = isRecording ? "Type shortcut" : shortcut?.label ?? "None"
+    setAccessibilityValue(title)
+  }
+
+  @objc package func begin() {
+    guard !isRecording, host?.makeFirstResponder(self) != false else { return }
+    isRecording = true
+    recording(true)
+    refresh()
+  }
+
+  private func end() {
+    guard isRecording else { return }
+    isRecording = false
+    recording(false)
+    refresh()
+  }
+
+  package override func resignFirstResponder() -> Bool {
+    end()
+    return super.resignFirstResponder()
+  }
+
+  package override func keyDown(with event: NSEvent) {
+    if !take(event) { super.keyDown(with: event) }
+  }
+
+  package override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    take(event) || super.performKeyEquivalent(with: event)
+  }
+
+  private func take(_ event: NSEvent) -> Bool {
+    guard isRecording, event.type == .keyDown else { return false }
+    let modifiers = Shortcut.Modifiers(event.modifierFlags)
+    if modifiers.isEmpty, event.keyCode == 53 {
+      end()
+    } else if modifiers.isEmpty, event.keyCode == 51 || event.keyCode == 117 {
+      end()
+      recorded(nil)
+    } else {
+      let shortcut = Shortcut(
+        keyCode: event.keyCode, character: character(event.keyCode), modifiers: modifiers)
+      guard shortcut.isUsable else { return true }
+      end()
+      recorded(shortcut)
+    }
+    return true
+  }
+}
+
+extension Shortcut.Modifiers {
+  package init(_ flags: NSEvent.ModifierFlags) {
+    self = []
+    if flags.contains(.control) { insert(.control) }
+    if flags.contains(.option) { insert(.option) }
+    if flags.contains(.shift) { insert(.shift) }
+    if flags.contains(.command) { insert(.command) }
+  }
+
+  package var flags: NSEvent.ModifierFlags {
+    var flags: NSEvent.ModifierFlags = []
+    if contains(.control) { flags.insert(.control) }
+    if contains(.option) { flags.insert(.option) }
+    if contains(.shift) { flags.insert(.shift) }
+    if contains(.command) { flags.insert(.command) }
+    return flags
+  }
+}
+
+struct ShortcutField: NSViewRepresentable {
+  let action: Action
+  let model: SettingsModel
+
+  func makeNSView(context: Context) -> ShortcutRecorder {
+    let recorder = ShortcutRecorder(name: action.label)
+    recorder.character = model.character
+    recorder.recording = { $0 ? model.shortcuts.pause() : model.shortcuts.resume() }
+    recorder.recorded = { model.setShortcut($0, for: action) }
+    return recorder
+  }
+
+  func updateNSView(_ recorder: ShortcutRecorder, context: Context) {
+    recorder.shortcut = model.preferences.shortcuts[action]
+  }
+}

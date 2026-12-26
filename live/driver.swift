@@ -1,0 +1,434 @@
+import AppKit
+import Carbon.HIToolbox
+
+// Uses the installed application the way a person does, and looks at the result from outside.
+guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
+  print("live tests take over the screen and the keyboard, so they only run on a worker of GitHub")
+  exit(2)
+}
+
+let identifier = "io.github.umpty.nookshot"
+let pictures = URL(filePath: CommandLine.arguments[1])
+var failures = 0
+
+func check(_ name: String, _ isRight: Bool, _ detail: @autoclosure () -> String = "") {
+  print("\(isRight ? "ok  " : "FAIL") \(name) \(detail())")
+  if !isRight { failures += 1 }
+}
+
+func onMain<Value: Sendable>(_ body: @MainActor @Sendable () -> Value) -> Value {
+  DispatchQueue.main.sync { MainActor.assumeIsolated(body) }
+}
+
+func wait(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+
+func waitFor(_ limit: Double = 10, _ condition: () -> Bool) -> Double? {
+  let start = ContinuousClock.now
+  while !condition() {
+    if ContinuousClock.now - start > .seconds(limit) { return nil }
+    usleep(1000)
+  }
+  let time = ContinuousClock.now - start
+  return Double(time.components.seconds) * 1000 + Double(time.components.attoseconds) / 1e15
+}
+
+// MARK: The program in use
+
+final class Stage: NSObject, NSApplicationDelegate {
+  static let shared = Stage()
+  let window = NSWindow(
+    contentRect: NSRect(x: 300, y: 250, width: 500, height: 350), styleMask: [.titled, .closable],
+    backing: .buffered,
+    defer: false)
+  let text = NSTextView(frame: NSRect(x: 20, y: 20, width: 460, height: 60))
+  var ownShortcut = 0
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let menu = NSMenu()
+    let item = NSMenuItem()
+    let submenu = NSMenu(title: "Stage")
+    let own = NSMenuItem(title: "Own Shortcut", action: #selector(pressed), keyEquivalent: "e")
+    own.target = self
+    submenu.addItem(own)
+    item.submenu = submenu
+    menu.addItem(item)
+    NSApp.mainMenu = menu
+    window.title = "Stage"
+    let pattern = Pattern(frame: window.contentLayoutRect)
+    text.insertionPointColor = .clear
+    text.font = .systemFont(ofSize: 14)
+    pattern.addSubview(text)
+    window.contentView = pattern
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(text)
+    NSApp.activate(ignoringOtherApps: true)
+    Thread.detachNewThread {
+      wait(2)
+      scenario()
+      print(failures == 0 ? "all live tests passed" : "\(failures) live tests failed")
+      exit(failures == 0 ? 0 : 1)
+    }
+  }
+
+  @objc func pressed() { ownShortcut += 1 }
+}
+
+final class Pattern: NSView {
+  override func draw(_ dirtyRect: NSRect) {
+    let colors: [NSColor] = [.red, .green, .blue, .white, .black, .orange]
+    for row in 0..<20 {
+      for column in 0..<25 {
+        colors[(row * 7 + column * 3) % colors.count].setFill()
+        NSRect(x: column * 20, y: row * 20, width: 20, height: 20).fill()
+      }
+    }
+  }
+}
+
+// MARK: Keys and mouse
+
+func key(_ code: Int, _ flags: CGEventFlags = [], down: Bool) {
+  let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: down)
+  event?.flags = flags
+  event?.post(tap: .cghidEventTap)
+}
+
+func press(_ code: Int, _ flags: CGEventFlags = []) {
+  key(code, flags, down: true)
+  wait(0.02)
+  key(code, flags, down: false)
+}
+
+func mouse(_ type: CGEventType, _ point: CGPoint) {
+  CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
+    .post(tap: .cghidEventTap)
+  wait(0.02)
+}
+
+func drag(from start: CGPoint, to end: CGPoint, steps: Int = 12, release: Bool = true) {
+  mouse(.mouseMoved, start)
+  mouse(.leftMouseDown, start)
+  for step in 1...steps {
+    let part = CGFloat(step) / CGFloat(steps)
+    mouse(
+      .leftMouseDragged,
+      CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
+  }
+  if release { mouse(.leftMouseUp, end) }
+}
+
+// MARK: What the application shows
+
+struct Shown {
+  let id: Int
+  let layer: Int
+  let frame: CGRect
+}
+
+func windows() -> [Shown] {
+  let list =
+    CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+  return list.compactMap { entry in
+    guard entry[kCGWindowOwnerName as String] as? String == "Nookshot",
+      let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+      let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary)
+    else { return nil }
+    return Shown(
+      id: entry[kCGWindowNumber as String] as? Int ?? 0,
+      layer: entry[kCGWindowLayer as String] as? Int ?? 0, frame: frame)
+  }
+}
+
+func overlays() -> [Shown] { windows().filter { $0.layer == 1000 } }
+func previews() -> [Shown] { windows().filter { $0.layer == 25 && $0.frame.height > 60 } }
+
+struct Pixels: Equatable {
+  let width: Int
+  let height: Int
+  let bytes: [UInt8]
+
+  init?(_ image: CGImage?) {
+    guard let image, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    width = image.width
+    height = image.height
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let isDrawn = bytes.withUnsafeMutableBytes { buffer in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+          bytesPerRow: image.width * 4, space: space,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      return true
+    }
+    guard isDrawn else { return nil }
+    self.bytes = bytes
+  }
+
+  /// The share of pixels that differ by more than two steps, below the first `skip` rows.
+  func difference(to other: Pixels, skippingRows skip: Int = 0) -> Double {
+    guard width == other.width, height == other.height else { return 1 }
+    var different = 0
+    for pixel in (skip * width)..<(width * height) {
+      let isSame = (0..<3).allSatisfy {
+        abs(Int(bytes[pixel * 4 + $0]) - Int(other.bytes[pixel * 4 + $0])) <= 2
+      }
+      if !isSame { different += 1 }
+    }
+    return Double(different) / Double(width * height)
+  }
+}
+
+func read(_ data: Data?) -> CGImage? {
+  guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+  return CGImageSourceCreateImageAtIndex(source, 0, nil)
+}
+
+/// What the tool of the system sees.
+func reference(_ area: CGRect?, named name: String) -> Pixels? {
+  let file = pictures.appending(path: "\(name).png")
+  var arguments = ["-x"]
+  if let area { arguments += ["-R", "\(area.minX),\(area.minY),\(area.width),\(area.height)"] }
+  let tool = try? Process.run(
+    URL(filePath: "/usr/sbin/screencapture"), arguments: arguments + [file.path])
+  tool?.waitUntilExit()
+  return Pixels(read(try? Data(contentsOf: file)))
+}
+
+func copied(named name: String) -> Pixels? {
+  let data = NSPasteboard.general.data(forType: .png)
+  try? data?.write(to: pictures.appending(path: "\(name).png"))
+  return Pixels(read(data))
+}
+
+func center(_ frame: CGRect) -> CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
+
+func closePreviews() {
+  while let preview = previews().first {
+    mouse(.mouseMoved, CGPoint(x: preview.frame.midX, y: preview.frame.minY + 20))
+    mouse(.mouseMoved, CGPoint(x: preview.frame.midX + 2, y: preview.frame.minY + 22))
+    wait(0.2)
+    press(kVK_ANSI_W, .maskCommand)
+    guard waitFor(3, { !previews().contains { $0.id == preview.id } }) != nil else { return }
+  }
+}
+
+func copyPreview() {
+  guard let preview = previews().first else { return }
+  mouse(.mouseMoved, CGPoint(x: preview.frame.midX, y: preview.frame.maxY - 8))
+  mouse(.mouseMoved, CGPoint(x: preview.frame.midX + 2, y: preview.frame.maxY - 10))
+  wait(0.2)
+  press(kVK_ANSI_C, .maskCommand)
+}
+
+let areaKeys = (code: kVK_ANSI_E, flags: CGEventFlags.maskCommand)
+let otherKeys: CGEventFlags = [.maskControl, .maskCommand]
+
+func scenario() {
+  let area = CGRect(x: 320, y: 300, width: 200, height: 120)
+  NSPasteboard.general.clearContents()
+  mouse(.mouseMoved, CGPoint(x: 900, y: 300))
+  wait(0.5)
+
+  // The first picture of a session is slower, so measure from the second on.
+  var times: [Double] = []
+  for _ in 0..<10 {
+    press(areaKeys.code, areaKeys.flags)
+    guard let time = waitFor(10, { !overlays().isEmpty }) else { break }
+    times.append(time)
+    wait(0.2)
+    press(kVK_Escape)
+    _ = waitFor { overlays().isEmpty }
+    wait(0.2)
+  }
+  check("Command E opens the overlay", times.count == 10, "ms: \(times.map { Int($0) })")
+  check("Escape closes it and leaves nothing", overlays().isEmpty && previews().isEmpty)
+  check("the program in use does not get Command E", onMain { Stage.shared.ownShortcut } == 0)
+  check(
+    "the program in use stays active", onMain { NSApp.isActive && Stage.shared.window.isKeyWindow })
+
+  let expected = reference(area, named: "area-expected")
+  press(areaKeys.code, areaKeys.flags)
+  _ = waitFor { !overlays().isEmpty }
+  wait(0.3)
+  drag(from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY), release: false)
+  _ = reference(nil, named: "overlay")
+  mouse(.leftMouseUp, CGPoint(x: area.maxX, y: area.maxY))
+  let appeared = waitFor { previews().count == 1 }
+  check("a drag gives a preview", appeared != nil, "ms: \(appeared.map { Int($0) } ?? -1)")
+  wait(0.5)
+  _ = reference(nil, named: "preview")
+  let preview = previews().first?.frame ?? .zero
+  let screen = CGDisplayBounds(CGMainDisplayID())
+  check(
+    "it sits at the lower left", preview.minX < 40 && preview.maxY > screen.height / 2, "\(preview)"
+  )
+  check("nothing is copied by itself", NSPasteboard.general.data(forType: .png) == nil)
+  check(
+    "the program in use is still active",
+    onMain { NSApp.isActive && Stage.shared.window.isKeyWindow })
+  press(kVK_ANSI_X)
+  wait(0.3)
+  check("typing goes to the program in use", onMain { Stage.shared.text.string } == "x")
+
+  mouse(.mouseMoved, center(preview))
+  mouse(.mouseMoved, CGPoint(x: center(preview).x + 2, y: center(preview).y))
+  wait(0.3)
+  _ = reference(nil, named: "preview-hover")
+  copyPreview()
+  check("Command C on the preview closes it", waitFor { previews().isEmpty } != nil)
+  let result = copied(named: "area")
+  let difference = result.flatMap { result in expected.map { result.difference(to: $0) } } ?? 1
+  check(
+    "the copy equals the screen", difference == 0,
+    "\(result?.width ?? 0)x\(result?.height ?? 0) differs \(difference)")
+  check("the clipboard has one item", NSPasteboard.general.pasteboardItems?.count == 1)
+
+  // The preview stays out of the next picture.
+  press(areaKeys.code, areaKeys.flags)
+  _ = waitFor { !overlays().isEmpty }
+  drag(from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))
+  _ = waitFor { previews().count == 1 }
+  mouse(.mouseMoved, CGPoint(x: 900, y: 300))
+  wait(0.5)
+  let hidden = previews().first?.frame ?? .zero
+  press(kVK_ANSI_3, otherKeys)
+  check("a second preview stacks", waitFor { previews().count == 2 } != nil)
+  wait(0.5)
+  let stacked = previews().map(\.frame).sorted { $0.minY < $1.minY }
+  check(
+    "previews do not overlap", stacked.count == 2 && stacked[0].maxY <= stacked[1].minY,
+    "\(stacked)")
+  let bottom = previews().max { $0.frame.minY < $1.frame.minY }
+  if let bottom {
+    mouse(.mouseMoved, CGPoint(x: bottom.frame.midX, y: bottom.frame.maxY - 8))
+    mouse(.mouseMoved, CGPoint(x: bottom.frame.midX + 2, y: bottom.frame.maxY - 10))
+    wait(0.2)
+    press(kVK_ANSI_C, .maskCommand)
+    _ = waitFor { previews().count == 1 }
+  }
+  let whole = copied(named: "screen")
+  closePreviews()
+  wait(0.5)
+  mouse(.mouseMoved, CGPoint(x: 900, y: 300))
+  let clean = reference(nil, named: "screen-expected")
+  let menuBar = 40
+  let left =
+    whole.flatMap { whole in clean.map { whole.difference(to: $0, skippingRows: menuBar) } } ?? 1
+  check(
+    "a picture of the screen has no preview in it", left < 0.001,
+    "differs \(left), preview was at \(hidden)")
+
+  // Space moves the area.
+  press(areaKeys.code, areaKeys.flags)
+  _ = waitFor { !overlays().isEmpty }
+  drag(from: CGPoint(x: 340, y: 320), to: CGPoint(x: 540, y: 440), release: false)
+  key(kVK_Space, down: true)
+  wait(0.1)
+  mouse(.leftMouseDragged, CGPoint(x: 520, y: 420))
+  key(kVK_Space, down: false)
+  wait(0.1)
+  mouse(.leftMouseUp, CGPoint(x: 520, y: 420))
+  _ = waitFor { !previews().isEmpty }
+  copyPreview()
+  _ = waitFor { previews().isEmpty }
+  let moved = copied(named: "moved")
+  let movedDifference = moved.flatMap { moved in expected.map { moved.difference(to: $0) } } ?? 1
+  check("space moves the area", movedDifference == 0, "differs \(movedDifference)")
+
+  // The last area again, without asking.
+  press(kVK_ANSI_2, otherKeys)
+  check("repeat needs no overlay", waitFor { !previews().isEmpty } != nil && overlays().isEmpty)
+  copyPreview()
+  _ = waitFor { previews().isEmpty }
+  check("repeat takes the same area", copied(named: "repeated") == moved)
+
+  // A window with its shadow, by a click.
+  press(kVK_ANSI_5, otherKeys)
+  _ = waitFor { !overlays().isEmpty }
+  mouse(.mouseMoved, CGPoint(x: 500, y: 350))
+  mouse(.mouseMoved, CGPoint(x: 502, y: 350))
+  wait(0.2)
+  _ = reference(nil, named: "overlay-window")
+  mouse(.leftMouseDown, CGPoint(x: 502, y: 350))
+  mouse(.leftMouseUp, CGPoint(x: 502, y: 350))
+  check("a click takes a window", waitFor { !previews().isEmpty } != nil)
+  copyPreview()
+  _ = waitFor { previews().isEmpty }
+  let window = copied(named: "window")
+  let size = onMain { Stage.shared.window.frame.size }
+  check(
+    "the window has its size and a shadow around it",
+    (window?.width ?? 0) > Int(size.width) && (window?.width ?? 0) < Int(size.width) + 240
+      && window?.bytes[3] ?? 255 < 128,
+    "\(window?.width ?? 0)x\(window?.height ?? 0) for \(size)")
+
+  // An open menu is in the picture.
+  DispatchQueue.main.async {
+    MainActor.assumeIsolated {
+      let menu = NSMenu()
+      for number in 1...5 {
+        menu.addItem(NSMenuItem(title: "Choice \(number)", action: nil, keyEquivalent: ""))
+      }
+      menu.popUp(positioning: nil, at: NSPoint(x: 100, y: 200), in: Stage.shared.window.contentView)
+    }
+  }
+  wait(1)
+  let menuArea = CGRect(x: 380, y: 280, width: 200, height: 200)
+  let open = reference(menuArea, named: "menu-expected")
+  press(areaKeys.code, areaKeys.flags)
+  let opened = waitFor(3) { !overlays().isEmpty }
+  check("the shortcut works while a menu is open", opened != nil)
+  if opened != nil {
+    drag(from: menuArea.origin, to: CGPoint(x: menuArea.maxX, y: menuArea.maxY))
+    _ = waitFor { !previews().isEmpty }
+    copyPreview()
+    _ = waitFor { previews().isEmpty }
+    let menu = copied(named: "menu")
+    let menuDifference = menu.flatMap { menu in open.map { menu.difference(to: $0) } } ?? 1
+    check("an open menu is in the picture", menuDifference < 0.02, "differs \(menuDifference)")
+  }
+  press(kVK_Escape)
+  wait(0.5)
+
+  // The mouse closes, saves and drags out.
+  func takeOne() -> CGRect {
+    press(kVK_ANSI_2, otherKeys)
+    _ = waitFor { !previews().isEmpty }
+    wait(0.6)
+    return previews().first?.frame ?? .zero
+  }
+  var card = takeOne()
+  drag(from: center(card), to: CGPoint(x: 2, y: center(card).y))
+  check("a swipe to the edge closes the preview", waitFor(3) { previews().isEmpty } != nil)
+
+  let desktop = URL.desktopDirectory
+  let before = Set((try? FileManager.default.contentsOfDirectory(atPath: desktop.path)) ?? [])
+  card = takeOne()
+  let empty = CGPoint(x: 930, y: 200)
+  drag(from: center(card), to: empty, steps: 40, release: false)
+  wait(0.5)
+  mouse(.leftMouseDragged, CGPoint(x: empty.x + 2, y: empty.y))
+  wait(0.3)
+  mouse(.leftMouseUp, CGPoint(x: empty.x + 2, y: empty.y))
+  func added() -> Set<String> {
+    Set((try? FileManager.default.contentsOfDirectory(atPath: desktop.path)) ?? []).subtracting(
+      before)
+  }
+  let isDropped = waitFor(8) { added().contains { $0.hasPrefix("Screenshot") } } != nil
+  check("dragging out gives the file", isDropped, "\(added())")
+  check("the preview closes after the drop", waitFor(3) { previews().isEmpty } != nil)
+  closePreviews()
+
+  check(
+    "the program in use never lost the keyboard",
+    onMain { NSApp.isActive && Stage.shared.window.isKeyWindow })
+  check("the program in use never got Command E", onMain { Stage.shared.ownShortcut } == 0)
+}
+
+let application = NSApplication.shared
+application.setActivationPolicy(.regular)
+application.delegate = Stage.shared
+setvbuf(stdout, nil, _IOLBF, 0)
+application.run()

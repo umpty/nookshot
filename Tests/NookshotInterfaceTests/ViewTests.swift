@@ -1,0 +1,422 @@
+import AppKit
+import CoreGraphics
+import NookshotCore
+import NookshotInterface
+import Testing
+
+@MainActor
+private func key(
+  _ code: UInt16, _ characters: String = "", _ flags: NSEvent.ModifierFlags = [], up: Bool = false
+) throws
+  -> NSEvent
+{
+  try #require(
+    NSEvent.keyEvent(
+      with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+      windowNumber: 0, context: nil,
+      characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+      keyCode: code))
+}
+
+@MainActor
+private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws -> NSEvent {
+  try #require(
+    NSEvent.mouseEvent(
+      with: type, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: 0, windowNumber: 0,
+      context: nil,
+      eventNumber: 0, clickCount: 1, pressure: 1))
+}
+
+@MainActor
+@Suite struct OverlayTests {
+  private static let display = Display(
+    id: 1, frame: CGRect(x: 0, y: 0, width: 1200, height: 800), scale: 2)
+  private static let window = WindowInfo(
+    id: 5, application: "Mail", frame: CGRect(x: 96, y: 160, width: 600, height: 480), layer: 0,
+    alpha: 1, process: 1)
+
+  private func choose(_ mode: TargetSelector.Mode, _ body: (Overlay, OverlayView) throws -> Void)
+    async throws
+    -> TargetSelector.Outcome
+  {
+    let overlay = Overlay(place: { _ in })
+    let picture = DisplayPicture(
+      display: Self.display, picture: try Pictures.desktop(size: Self.display.frame.size, scale: 2))
+    let answer = Task {
+      await overlay.choose(
+        mode, on: [picture], windows: [Self.window], pointer: CGPoint(x: 300, y: 300))
+    }
+    try await until { overlay.isOpen }
+    try body(overlay, #require(overlay.openViews.first))
+    return await answer.value
+  }
+
+  @Test func mouseAndKeysReachTheSelector() async throws {
+    let outcome = try await choose(.area) { overlay, view in
+      view.mouseMoved(with: try mouse(.mouseMoved, 100, 700))
+      view.mouseDown(with: try mouse(.leftMouseDown, 100, 700))
+      view.mouseDragged(with: try mouse(.leftMouseDragged, 200, 600))
+      view.keyDown(with: try key(49, " "))
+      view.mouseDragged(with: try mouse(.leftMouseDragged, 210, 590))
+      view.keyUp(with: try key(49, " ", up: true))
+      view.mouseUp(with: try mouse(.leftMouseUp, 210, 590))
+      #expect(!overlay.isOpen)
+    }
+    #expect(
+      outcome == .area(Area(display: 1, frame: CGRect(x: 110, y: 110, width: 100, height: 100))))
+  }
+
+  @Test func arrowsAndReturnTakeAnArea() async throws {
+    let outcome = try await choose(.area) { _, view in
+      view.keyDown(with: try key(36, "\r"))
+      view.keyDown(with: try key(124, "", .shift))
+      view.keyDown(with: try key(125, "", .shift))
+      view.keyDown(with: try key(123))
+      view.keyDown(with: try key(126))
+      view.keyDown(with: try key(0, "a"))
+      view.keyDown(with: try key(76, "\r"))
+    }
+    #expect(
+      outcome == .area(Area(display: 1, frame: CGRect(x: 300, y: 300, width: 4.5, height: 4.5))))
+  }
+
+  @Test func escapeAndRightClickCancel() async throws {
+    #expect(try await choose(.area) { _, view in view.keyDown(with: try key(53)) } == .cancelled)
+    #expect(
+      try await choose(.area) { _, view in
+        view.rightMouseDown(with: try mouse(.rightMouseDown, 5, 5))
+      } == .cancelled)
+  }
+
+  @Test func panelNeverBecomesTheMainWindowAndOtherKeysDoNotBeep() async throws {
+    _ = try await choose(.area) { overlay, view in
+      #expect(view.performKeyEquivalent(with: try key(12, "q", .command)))
+      let panel = try #require(view.host as? NSPanel)
+      #expect(
+        panel.canBecomeKey && !panel.canBecomeMain && panel.styleMask.contains(.nonactivatingPanel))
+      #expect(panel.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]))
+      overlay.handle(.cancel)
+    }
+  }
+
+  @Test func overlayIsDrawn() async throws {
+    _ = try await choose(.area) { overlay, view in
+      overlay.handle(.move(CGPoint(x: 500, y: 320)))
+      let aiming = try Pictures.draw(view, named: "overlay-aiming")
+      overlay.handle(.press(CGPoint(x: 240, y: 200)))
+      overlay.handle(.drag(CGPoint(x: 760, y: 520)))
+      let selecting = try Pictures.draw(view, named: "overlay-selecting")
+      #expect(try aiming.encoded(as: .png) != selecting.encoded(as: .png))
+      overlay.handle(.cancel)
+    }
+    _ = try await choose(.window) { overlay, view in
+      try Pictures.draw(view, named: "overlay-window")
+      overlay.handle(.move(CGPoint(x: 1190, y: 790)))
+      try Pictures.draw(view, named: "overlay-window-none")
+      overlay.handle(.cancel)
+    }
+  }
+
+  @Test func spacesAreConvertedBothWays() {
+    let frame = CGRect(x: 10, y: 20, width: 100, height: 50)
+    let turned = ScreenSpace.appKit(frame, mainHeight: 800)
+    #expect(turned == CGRect(x: 10, y: 730, width: 100, height: 50))
+    #expect(ScreenSpace.system(turned, mainHeight: 800) == frame)
+  }
+}
+
+@MainActor
+@Suite struct PreviewTests {
+  @Test func previewsStackAndTheOldestLeaves() async throws {
+    try await withBench { bench in
+      for _ in 0..<6 { await bench.capturer.take(.screen) }
+      let height = PreviewSize.medium.card(for: CGSize(width: 1200, height: 800)).height
+      #expect(bench.previews.entries.count == Int((760 - 32 + 12) / (height + 12)))
+      bench.store.update { $0.previewSide = .right }
+      bench.previews.arrange()
+      let newest = try #require(bench.previews.entries.first?.card.host)
+      #expect(newest.frame.maxX == 1184)
+      #expect(newest.frame.minY == 16)
+      #expect(!newest.canBecomeKey)
+      #expect(!newest.canHide)
+    }
+  }
+
+  @Test func keysWorkOnlyWhileThePointerIsOnTheCard() async throws {
+    try await withBench { bench in
+      await bench.capturer.take(.screen)
+      let card = try #require(bench.previews.entries.first?.card)
+      #expect(bench.hotKeys.active.isEmpty)
+      card.setHovered(true)
+      #expect(Set(bench.hotKeys.active.map(\.shortcut)) == Set(CardAction.allCases.map(\.shortcut)))
+      #expect(bench.hotKeys.active.allSatisfy { !$0.exclusive })
+      card.setHovered(false)
+      #expect(bench.hotKeys.active.isEmpty)
+      card.setHovered(true)
+      bench.hotKeys.press(CardAction.close.shortcut)
+      #expect(bench.previews.entries.isEmpty)
+      #expect(bench.hotKeys.active.isEmpty)
+    }
+  }
+
+  @Test func keyOfACaptureStaysWithTheCapture() async throws {
+    try await withBench { bench in
+      bench.store.update { $0.shortcuts[.area] = CardAction.save.shortcut }
+      await bench.capturer.take(.screen)
+      let card = try #require(bench.previews.entries.first?.card)
+      card.setHovered(true)
+      #expect(!bench.hotKeys.active.map(\.shortcut).contains(CardAction.save.shortcut))
+    }
+  }
+
+  @Test func clickOnAButtonCarriesItOut() async throws {
+    try await withBench { bench in
+      await bench.capturer.take(.screen)
+      let card = try #require(bench.previews.entries.first?.card)
+      let top = card.frame.height - 20
+      card.mouseMoved(with: try mouse(.mouseMoved, 20, top))
+      card.mouseDown(with: try mouse(.leftMouseDown, 20, top))
+      card.mouseUp(with: try mouse(.leftMouseUp, 100, 5))
+      #expect(bench.previews.entries.count == 1)
+      card.mouseDown(with: try mouse(.leftMouseDown, 20, top))
+      card.mouseUp(with: try mouse(.leftMouseUp, 20, top))
+      #expect(bench.previews.entries.isEmpty)
+    }
+  }
+
+  @Test func buttonsArePressedByAssistiveTechnology() async throws {
+    try await withBench { bench in
+      await bench.capturer.take(.screen)
+      let card = try #require(bench.previews.entries.first?.card)
+      let buttons = try #require(card.accessibilityChildren() as? [NSView])
+      #expect(
+        Set(buttons.compactMap { $0.accessibilityLabel() }) == ["Copy", "Save", "Close", "Delete"])
+      let close = try #require(buttons.first { $0.accessibilityLabel() == "Close" })
+      #expect(close.accessibilityPerformPress())
+      #expect(bench.previews.entries.isEmpty)
+    }
+  }
+
+  @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+  func cardIsDrawn(_ appearance: NSAppearance.Name) throws {
+    let suffix = appearance == .aqua ? "light" : "dark"
+    let shapes = [
+      "wide": CGSize(width: 900, height: 200), "usual": CGSize(width: 1200, height: 800),
+      "tiny": CGSize(width: 40, height: 30),
+    ]
+    for (name, size) in shapes {
+      let picture = try Pictures.desktop(size: size, scale: 2)
+      let thumbnail = try picture.thumbnail(fitting: PreviewSize.medium.limits.largest, scale: 2)
+      let card = PreviewCard(
+        size: PreviewSize.medium.card(for: size), thumbnail: thumbnail,
+        stack: PreviewStack(side: .left))
+      try Pictures.draw(card, named: "card-\(name)-\(suffix)", appearance: appearance, padding: 16)
+      card.setHovered(true)
+      try Pictures.draw(
+        card, named: "card-\(name)-hover-\(suffix)", appearance: appearance, padding: 16)
+      card.show(message: "No access to Pictures", isProblem: true)
+      try Pictures.draw(
+        card, named: "card-\(name)-problem-\(suffix)", appearance: appearance, padding: 16)
+      #expect(card.messageText == "No access to Pictures")
+    }
+  }
+}
+
+@MainActor
+@Suite struct ShortcutsTests {
+  private let commandE = Shortcut(keyCode: 14, character: "e", modifiers: .command)
+
+  @Test func everyActionGetsItsKeys() async throws {
+    try await withBench { bench in
+      let shortcuts = Shortcuts(hotKeys: bench.hotKeys, store: bench.store)
+      var pressed: [Action] = []
+      shortcuts.pressed = { pressed.append($0) }
+      shortcuts.start()
+      #expect(bench.hotKeys.active.count == Action.allCases.count)
+      #expect(bench.hotKeys.active.allSatisfy { $0.exclusive })
+      #expect(shortcuts.set(commandE, for: .area) == nil)
+      bench.hotKeys.press(commandE)
+      #expect(pressed == [.area])
+      shortcuts.pause()
+      #expect(bench.hotKeys.active.isEmpty)
+      shortcuts.resume()
+      #expect(bench.hotKeys.active.count == Action.allCases.count)
+      #expect(shortcuts.set(nil, for: .area) == nil)
+      #expect(bench.hotKeys.active.count == Action.allCases.count - 1)
+    }
+  }
+
+  @Test func takenKeysAreNamedAndTheOldOnesStay() async throws {
+    try await withBench { bench in
+      let shortcuts = Shortcuts(hotKeys: bench.hotKeys, store: bench.store)
+      shortcuts.start()
+      bench.hotKeys.taken[commandE] = .usedByApplication
+      let before = bench.store.current
+      #expect(shortcuts.set(commandE, for: .area) == .usedByApplication)
+      #expect(bench.store.current == before)
+      let window = try #require(before.shortcuts[.window])
+      #expect(shortcuts.set(window, for: .area) == .usedHere(.window))
+      #expect(bench.hotKeys.active.count == Action.allCases.count)
+    }
+  }
+
+  @Test func keysWorkAsSoonAsTheOtherProgramQuits() async throws {
+    try await withBench { bench in
+      bench.store.update { $0.shortcuts[.area] = commandE }
+      bench.hotKeys.taken[commandE] = .usedByApplication
+      let shortcuts = Shortcuts(hotKeys: bench.hotKeys, store: bench.store)
+      shortcuts.start()
+      #expect(shortcuts.problems == [.area: .usedByApplication])
+      bench.hotKeys.taken = [:]
+      bench.hotKeys.changed()
+      #expect(shortcuts.problems.isEmpty)
+      #expect(bench.hotKeys.active.count == Action.allCases.count)
+    }
+  }
+
+  @Test func recorderTakesTheNextCombination() throws {
+    let recorder = ShortcutRecorder(name: "Area")
+    recorder.character = { $0 == 14 ? "e" : nil }
+    var recorded: [Shortcut?] = []
+    var recording: [Bool] = []
+    recorder.recorded = { recorded.append($0) }
+    recorder.recording = { recording.append($0) }
+    #expect(!recorder.performKeyEquivalent(with: try key(14, "e", .command)))
+    recorder.begin()
+    #expect(recorder.title == "Type shortcut")
+    recorder.keyDown(with: try key(14, "e", .shift))
+    #expect(recorded.isEmpty)
+    #expect(recorder.performKeyEquivalent(with: try key(14, "e", .command)))
+    recorder.begin()
+    recorder.keyDown(with: try key(53))
+    recorder.begin()
+    recorder.keyDown(with: try key(51))
+    #expect(recorded == [commandE, nil])
+    #expect(recording == [true, false, true, false, true, false])
+    recorder.shortcut = commandE
+    #expect(recorder.title == "⌘E")
+  }
+
+  @Test func modifiersSurviveBothWays() {
+    let all: Shortcut.Modifiers = [.control, .option, .shift, .command]
+    #expect(Shortcut.Modifiers(all.flags) == all)
+    #expect(Shortcut.Modifiers(.capsLock).isEmpty)
+  }
+}
+
+@MainActor
+@Suite struct WindowTests {
+  private func model(_ bench: Bench, login: FakeLogin = FakeLogin()) -> SettingsModel {
+    let shortcuts = Shortcuts(hotKeys: bench.hotKeys, store: bench.store)
+    shortcuts.start()
+    return SettingsModel(
+      store: bench.store, shortcuts: shortcuts, login: login, character: { _ in "e" })
+  }
+
+  @Test func settingsAreDrawn() async throws {
+    try await withBench { bench in
+      bench.hotKeys.taken[Shortcut(keyCode: 14, character: "e", modifiers: .command)] =
+        .usedByApplication
+      let model = model(bench)
+      model.setShortcut(Shortcut(keyCode: 14, character: "e", modifiers: .command), for: .area)
+      #expect(model.problem(of: .area) == "⌘E used by another application")
+      #expect(model.problem(of: .screen) == nil)
+      model.update { $0.format = .jpg }
+      #expect(bench.store.current.format == .jpg)
+      #expect(model.exampleName.hasSuffix(".jpg"))
+      let window = SettingsWindow(model: model)
+      #expect(!window.window.isVisible)
+      for page in SettingsPage.allCases {
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+          let view = window.pageView(page)
+          view.setFrameSize(view.fittingSize)
+          let suffix = appearance == .aqua ? "light" : "dark"
+          try Pictures.draw(
+            view, named: "settings-\(page.rawValue)-\(suffix)", appearance: appearance)
+        }
+      }
+    }
+  }
+
+  @Test func refusedLoginItemIsShown() async throws {
+    try await withBench { bench in
+      let login = FakeLogin()
+      let model = model(bench, login: login)
+      model.setOpensAtLogin(true)
+      #expect(model.opensAtLogin && login.isEnabled)
+      login.refuses = true
+      model.setOpensAtLogin(false)
+      #expect(model.opensAtLogin)
+      #expect(model.loginProblem == "Not allowed by macOS")
+    }
+  }
+
+  @Test func permissionLeadsFromMissingToAllowed() async throws {
+    let screen = FakeScreen()
+    screen.isAllowed = false
+    let model = PermissionModel(screen: screen, hadPermission: false)
+    var reopened = 0
+    model.reopen = { reopened += 1 }
+    #expect(model.state == .missing)
+    try Pictures.draw(PermissionWindow(model: model).content, named: "permission-missing")
+    await model.proceed()
+    #expect(screen.askedForAccess == 1 && screen.forgotAccess == 0 && model.button == "Reopen")
+    model.refresh()
+    #expect(model.state == .asked)
+    screen.isAllowed = true
+    model.refresh()
+    #expect(model.state == .allowed)
+    try Pictures.draw(
+      PermissionWindow(model: model).content, named: "permission-allowed", appearance: .darkAqua)
+    await model.proceed()
+    #expect(reopened == 1)
+  }
+
+  @Test func permissionOfAnEarlierVersionIsForgottenFirst() async throws {
+    let screen = FakeScreen()
+    screen.isAllowed = false
+    let model = PermissionModel(screen: screen, hadPermission: true)
+    #expect(model.state == .outdated)
+    try Pictures.draw(PermissionWindow(model: model).content, named: "permission-outdated")
+    await model.proceed()
+    #expect(screen.forgotAccess == 1 && screen.askedForAccess == 1)
+  }
+
+  @Test func menuOffersEverythingAndNamesTakenKeys() async throws {
+    try await withBench { bench in
+      let area = try #require(bench.store.current.shortcuts[.area])
+      bench.hotKeys.taken[area] = .usedByApplication
+      let shortcuts = Shortcuts(hotKeys: bench.hotKeys, store: bench.store)
+      shortcuts.start()
+      let menu = MainMenu(store: bench.store, shortcuts: shortcuts)
+      let entry = History.Entry(
+        id: UUID(), date: Date(timeIntervalSince1970: 0), application: "Notes")
+      menu.setRecent([entry])
+      menu.menuNeedsUpdate(menu.menu)
+      var taken: [Action] = []
+      var reopened: [History.Entry] = []
+      var pages: [SettingsPage] = []
+      menu.take = { taken.append($0) }
+      menu.reopen = { reopened.append($0) }
+      menu.showSettings = { pages.append($0) }
+      #expect(menu.menu.item(at: 0)?.subtitle == "Used by another application")
+      #expect(menu.menu.item(at: 1)?.keyEquivalent == "5")
+      for index in Action.allCases.indices { menu.menu.performActionForItem(at: index) }
+      #expect(taken == Action.allCases)
+      let recent = try #require(menu.menu.item(withTitle: "Recent")?.submenu)
+      recent.performActionForItem(at: 0)
+      #expect(reopened == [entry])
+      menu.menu.performActionForItem(at: menu.menu.indexOfItem(withTitle: "Settings…"))
+      #expect(pages == [.general])
+      #expect(menu.menu.item(withTitle: "Quit Nookshot")?.keyEquivalent == "q")
+    }
+  }
+
+  @Test func menuBarIconFollowsTheMenuBar() throws {
+    let icon = Mark.menuBarIcon()
+    #expect(icon.isTemplate)
+    let view = NSImageView(image: icon)
+    view.setFrameSize(NSSize(width: 18, height: 18))
+    try Pictures.draw(view, named: "menu-bar-icon", padding: 8)
+  }
+}
