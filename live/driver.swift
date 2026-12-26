@@ -478,6 +478,16 @@ func openRecent() -> Bool {
       (attribute(unsafeDowncast(bar, to: AXUIElement.self), kAXChildrenAttribute) as? [AXUIElement])?
       .first
   else { return false }
+  // The same click on a symbol of the system shows whether such clicks arrive at all.
+  let control = CGPoint(x: 842, y: 15)
+  mouse(.mouseMoved, control)
+  mouse(.leftMouseDown, control)
+  wait(0.15)
+  mouse(.leftMouseUp, control)
+  wait(1)
+  _ = reference(nil, named: "control-clicked")
+  press(kVK_Escape)
+  wait(0.5)
   hover(item)
   if let area = frame(item) {
     mouse(.leftMouseDown, center(area))
