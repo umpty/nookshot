@@ -170,7 +170,7 @@ package final class Previews {
     guard let id else { return }
     let taken = Set(preferences().shortcuts.values)
     for action in CardAction.allCases where !taken.contains(action.shortcut) {
-      let result = hotKeys.register(action.shortcut, exclusive: false) { [weak self] in
+      let result = hotKeys.register(action.shortcut) { [weak self] in
         self?.act(id, action)
       }
       if case .success(let registration) = result { hoverKeys.append(registration) }

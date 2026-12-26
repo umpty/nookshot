@@ -59,7 +59,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     shortcuts.start()
     Task {
       await refreshRecent()
-      Self.removeOldDragFiles()
+      Self.dragFolder.removeContents(olderThan: Self.oldestDragFile)
     }
     if screen.isAllowed { screen.ownWindowsChanged() } else { permissionWindow.show() }
   }
@@ -128,20 +128,6 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) {
       _, _ in
       Task { @MainActor in NSApp.terminate(nil) }
-    }
-  }
-
-  private static func removeOldDragFiles() {
-    let folders =
-      (try? FileManager.default.contentsOfDirectory(
-        at: dragFolder, includingPropertiesForKeys: [.contentModificationDateKey]))
-      ?? []
-    for folder in folders {
-      let changed = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?
-        .contentModificationDate
-      if let changed, changed.timeIntervalSinceNow < -oldestDragFile {
-        try? FileManager.default.removeItem(at: folder)
-      }
     }
   }
 }

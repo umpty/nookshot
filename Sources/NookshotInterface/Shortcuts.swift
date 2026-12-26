@@ -40,7 +40,7 @@ package final class Shortcuts {
       })?.key {
         return .usedHere(other)
       }
-      switch hotKeys.register(shortcut, exclusive: true, action: {}) {
+      switch hotKeys.register(shortcut, action: {}) {
       case .success(let trial): trial.release()
       case .failure(let problem):
         if shortcut != store.current.shortcuts[action] { return problem }
@@ -67,7 +67,7 @@ package final class Shortcuts {
     for action in Action.allCases {
       guard let shortcut = store.current.shortcuts[action] else { continue }
       switch hotKeys.register(
-        shortcut, exclusive: true, action: { [weak self] in self?.pressed(action) })
+        shortcut, action: { [weak self] in self?.pressed(action) })
       {
       case .success(let registration): registrations[action] = (shortcut, registration)
       case .failure(let problem): problems[action] = problem

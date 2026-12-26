@@ -46,17 +46,16 @@ final class FakeScreen: ScreenSource {
 final class FakeHotKeys: HotKeys {
   var changed: () -> Void = {}
   var taken: [Shortcut: ShortcutProblem] = [:]
-  private(set) var active:
-    [(shortcut: Shortcut, exclusive: Bool, action: @MainActor () -> Void, id: Int)] = []
+  private(set) var active: [(shortcut: Shortcut, action: @MainActor () -> Void, id: Int)] = []
   private var lastID = 0
 
-  func register(_ shortcut: Shortcut, exclusive: Bool, action: @escaping @MainActor () -> Void)
+  func register(_ shortcut: Shortcut, action: @escaping @MainActor () -> Void)
     -> Result<HotKeyRegistration, ShortcutProblem>
   {
-    if exclusive, let problem = taken[shortcut] { return .failure(problem) }
+    if let problem = taken[shortcut] { return .failure(problem) }
     lastID += 1
     let id = lastID
-    active.append((shortcut, exclusive, action, id))
+    active.append((shortcut, action, id))
     return .success(HotKeyRegistration { [weak self] in self?.active.removeAll { $0.id == id } })
   }
 

@@ -1,4 +1,6 @@
 import AppKit
+import Carbon.HIToolbox
+import CoreGraphics
 import Foundation
 import NookshotCore
 import NookshotSystem
@@ -21,6 +23,36 @@ func lettersAreFoundOnRealLayouts(_ name: String, _ letter: String, _ keyCode: U
   #expect(KeyboardMap.current.keyCode(for: "e") != nil)
   #expect(KeyboardMap.current.character(for: 36) == nil)
   #expect(KeyboardMap.named("com.example.none") == nil)
+}
+
+@MainActor
+@Test func shortcutsOfTheSystemAreRecognised() {
+  let modifiers = CarbonHotKeys.carbon([.command, .shift])
+  #expect(modifiers == 768)
+  #expect(CarbonHotKeys.carbon([.control, .option]) == 6144)
+  func entry(isOn: Bool) -> [String: Any] {
+    [
+      kHISymbolicHotKeyEnabled: isOn, kHISymbolicHotKeyCode: 21 as NSNumber,
+      kHISymbolicHotKeyModifiers: 768 as NSNumber,
+    ]
+  }
+  #expect(CarbonHotKeys.isListed(21, modifiers, in: [entry(isOn: true)]))
+  #expect(!CarbonHotKeys.isListed(21, modifiers, in: [entry(isOn: false)]))
+  #expect(!CarbonHotKeys.isListed(20, modifiers, in: [entry(isOn: true)]))
+}
+
+@Test func windowIsReadFromTheListOfTheSystem() {
+  let bounds = ["X": 10, "Y": 20, "Width": 300, "Height": 200]
+  let entry: [CFString: Any] = [
+    kCGWindowNumber: 7 as NSNumber, kCGWindowOwnerName: "Mail", kCGWindowBounds: bounds,
+    kCGWindowLayer: 3 as NSNumber, kCGWindowAlpha: 0.5 as NSNumber,
+    kCGWindowOwnerPID: 42 as NSNumber,
+  ]
+  let expected = WindowInfo(
+    id: 7, application: "Mail", frame: CGRect(x: 10, y: 20, width: 300, height: 200), layer: 3,
+    alpha: 0.5, process: 42)
+  #expect(WindowInfo(entry) == expected)
+  #expect(WindowInfo([kCGWindowNumber: 7 as NSNumber]) == nil)
 }
 
 @MainActor

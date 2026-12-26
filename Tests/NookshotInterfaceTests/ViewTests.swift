@@ -149,7 +149,6 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       #expect(bench.hotKeys.active.isEmpty)
       card.setHovered(true)
       #expect(Set(bench.hotKeys.active.map(\.shortcut)) == Set(CardAction.allCases.map(\.shortcut)))
-      #expect(bench.hotKeys.active.allSatisfy { !$0.exclusive })
       card.setHovered(false)
       #expect(bench.hotKeys.active.isEmpty)
       card.setHovered(true)
@@ -181,6 +180,75 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       card.mouseDown(with: try mouse(.leftMouseDown, 20, top))
       card.mouseUp(with: try mouse(.leftMouseUp, 20, top))
       #expect(bench.previews.entries.isEmpty)
+    }
+  }
+
+  private func scroll(_ dx: Int32, _ dy: Int32, phase: Int64) throws -> NSEvent {
+    let event = try #require(
+      CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx,
+        wheel3: 0))
+    event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+    event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+    return try #require(NSEvent(cgEvent: event))
+  }
+
+  private static let began: Int64 = 1
+  private static let changed: Int64 = 2
+  private static let ended: Int64 = 4
+
+  @Test func swipeWithTwoFingersClosesAndASwipeBackDoesNot() async throws {
+    try await withBench { bench in
+      await bench.capturer.take(.screen)
+      let card = try #require(bench.previews.entries.first?.card)
+      let panel = try #require(card.host)
+      card.scrollWheel(with: try scroll(-30, 0, phase: Self.began))
+      card.scrollWheel(with: try scroll(-60, 0, phase: Self.changed))
+      #expect(abs(panel.frame.minX + 74) < 0.5)
+      card.scrollWheel(with: try scroll(80, 0, phase: Self.changed))
+      card.scrollWheel(with: try scroll(0, 0, phase: Self.ended))
+      #expect(abs(panel.frame.minX - 16) < 0.5)
+      #expect(bench.previews.entries.count == 1)
+      card.scrollWheel(with: try scroll(0, 40, phase: Self.began))
+      card.scrollWheel(with: try scroll(0, 0, phase: Self.ended))
+      #expect(bench.previews.entries.count == 1)
+      card.scrollWheel(with: try scroll(-90, 5, phase: Self.began))
+      card.scrollWheel(with: try scroll(0, 0, phase: Self.ended))
+      #expect(bench.previews.entries.isEmpty)
+    }
+  }
+
+  @Test func dragToTheEdgeClosesAndDragWithoutAFileDoesNothing() async throws {
+    try await withBench { bench in
+      await bench.capturer.take(.screen)
+      let card = try #require(bench.previews.entries.first?.card)
+      bench.previews.file = { _ in nil }
+      card.mouseDown(with: try mouse(.leftMouseDown, 100, 20))
+      card.mouseDragged(with: try mouse(.leftMouseDragged, 102, 20))
+      card.mouseDragged(with: try mouse(.leftMouseDragged, 140, 60))
+      card.mouseUp(with: try mouse(.leftMouseUp, 140, 60))
+      #expect(bench.previews.entries.count == 1)
+      card.mouseDown(with: try mouse(.leftMouseDown, 100, 20))
+      card.mouseDragged(with: try mouse(.leftMouseDragged, 90, 20))
+      #expect(card.host?.frame.minX == 6)
+      card.mouseDragged(with: try mouse(.leftMouseDragged, 30, 20))
+      card.mouseUp(with: try mouse(.leftMouseUp, 30, 20))
+      #expect(bench.previews.entries.isEmpty)
+    }
+  }
+
+  @Test func previewClosesOnlyAfterTheFileWasTaken() async throws {
+    try await withBench { bench in
+      await bench.capturer.take(.screen)
+      let first = try #require(bench.previews.entries.first)
+      first.card.ended(with: [])
+      #expect(bench.previews.entries.count == 1)
+      first.card.ended(with: .copy)
+      #expect(bench.previews.entries.isEmpty)
+      await bench.capturer.take(.screen)
+      try await until { await bench.history.entries.count == 2 }
+      bench.previews.entries.first?.card.ended(with: .delete)
+      try await until { await bench.history.entries.count == 1 }
     }
   }
 
@@ -233,7 +301,6 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       shortcuts.pressed = { pressed.append($0) }
       shortcuts.start()
       #expect(bench.hotKeys.active.count == Action.allCases.count)
-      #expect(bench.hotKeys.active.allSatisfy { $0.exclusive })
       #expect(shortcuts.set(commandE, for: .area) == nil)
       bench.hotKeys.press(commandE)
       #expect(pressed == [.area])

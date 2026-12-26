@@ -70,3 +70,19 @@ package struct FolderWriter: Sendable {
     }
   }
 }
+
+extension URL {
+  /// Removes what is in this folder and was not changed for `age` seconds.
+  package func removeContents(olderThan age: TimeInterval, now: Date = Date()) {
+    let key = URLResourceKey.contentModificationDateKey
+    let contents =
+      (try? FileManager.default.contentsOfDirectory(at: self, includingPropertiesForKeys: [key]))
+      ?? []
+    for item in contents {
+      guard let changed = (try? item.resourceValues(forKeys: [key]))?.contentModificationDate else {
+        continue
+      }
+      if now.timeIntervalSince(changed) > age { try? FileManager.default.removeItem(at: item) }
+    }
+  }
+}

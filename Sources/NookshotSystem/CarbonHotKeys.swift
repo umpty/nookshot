@@ -36,17 +36,18 @@ package final class CarbonHotKeys: HotKeys {
   }
 
   package func register(
-    _ shortcut: Shortcut, exclusive: Bool, action: @escaping @MainActor () -> Void
+    _ shortcut: Shortcut, action: @escaping @MainActor () -> Void
   )
     -> Result<HotKeyRegistration, ShortcutProblem>
   {
     let keyCode = UInt32(shortcut.keyCode(in: KeyboardMap.current))
     let modifiers = Self.carbon(shortcut.modifiers)
-    if exclusive, Self.systemUses(keyCode, modifiers) { return .failure(.usedBySystem) }
+    if Self.systemUses(keyCode, modifiers) { return .failure(.usedBySystem) }
     lastID += 1
     let id = lastID
     var reference: EventHotKeyRef?
-    let options = OptionBits(exclusive ? kEventHotKeyExclusive : kEventHotKeyNoOptions)
+    // An exclusive key goes to this program alone and is refused only when another one holds it exclusively too.
+    let options = OptionBits(kEventHotKeyExclusive)
     // SAFETY: the reference is written by the call and freed once, by the registration.
     let status = unsafe RegisterEventHotKey(
       keyCode, modifiers, EventHotKeyID(signature: Self.signature, id: id),
@@ -63,7 +64,7 @@ package final class CarbonHotKeys: HotKeys {
       })
   }
 
-  private static func carbon(_ modifiers: Shortcut.Modifiers) -> UInt32 {
+  package static func carbon(_ modifiers: Shortcut.Modifiers) -> UInt32 {
     var result = 0
     if modifiers.contains(.control) { result |= controlKey }
     if modifiers.contains(.option) { result |= optionKey }
@@ -79,7 +80,14 @@ package final class CarbonHotKeys: HotKeys {
     guard unsafe CopySymbolicHotKeys(&list) == noErr,
       let entries = unsafe list?.takeRetainedValue() as? [[String: Any]]
     else { return false }
-    return entries.contains { entry in
+    return isListed(keyCode, modifiers, in: entries)
+  }
+
+  /// Whether `entries`, as the system describes its own shortcuts, has these keys switched on.
+  package static func isListed(_ keyCode: UInt32, _ modifiers: UInt32, in entries: [[String: Any]])
+    -> Bool
+  {
+    entries.contains { entry in
       entry[kHISymbolicHotKeyEnabled] as? Bool == true
         && (entry[kHISymbolicHotKeyCode] as? NSNumber)?.uint32Value == keyCode
         && (entry[kHISymbolicHotKeyModifiers] as? NSNumber)?.uint32Value == modifiers

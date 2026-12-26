@@ -185,6 +185,11 @@ package final class PreviewCard: NSView, NSDraggingSource {
         owner: self))
   }
 
+  /// The card moves below the pointer, so a distance has to be measured on the screen.
+  private func positionOnScreen(_ event: NSEvent) -> CGPoint {
+    host?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+  }
+
   private func button(at point: CGPoint) -> CardButton? {
     controls.isHidden ? nil : buttons.first { $0.frame.contains(point) }
   }
@@ -204,12 +209,12 @@ package final class PreviewCard: NSView, NSDraggingSource {
     let point = convert(event.locationInWindow, from: nil)
     let target = button(at: point)
     target?.isPressed = true
-    pressed = (NSEvent.mouseLocation, target)
+    pressed = (positionOnScreen(event), target)
   }
 
   package override func mouseDragged(with event: NSEvent) {
     guard let pressed else { return }
-    let here = NSEvent.mouseLocation
+    let here = positionOnScreen(event)
     let movement = CGVector(dx: here.x - pressed.point.x, dy: here.y - pressed.point.y)
     if isSwiping {
       slide(to: movement.dx)
@@ -294,6 +299,11 @@ package final class PreviewCard: NSView, NSDraggingSource {
   package func draggingSession(
     _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
   ) {
+    ended(with: operation)
+  }
+
+  /// Hands on what the other program did with the file.
+  package func ended(with operation: NSDragOperation) {
     setHovered(false)
     dropped(operation)
   }

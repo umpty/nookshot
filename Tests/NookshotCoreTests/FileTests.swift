@@ -89,6 +89,21 @@ private func name(_ pattern: String, application: String? = "Safari") -> String 
   }
 }
 
+@Test func onlyOldContentsAreRemoved() async throws {
+  try await inTemporaryDirectory { folder in
+    for name in ["old", "new"] {
+      try FileManager.default.createDirectory(
+        at: folder.appending(path: name), withIntermediateDirectories: false)
+    }
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSinceNow: -500)],
+      ofItemAtPath: folder.appending(path: "old").path(percentEncoded: false))
+    folder.removeContents(olderThan: 400)
+    #expect(try names(in: folder) == ["new"])
+    folder.appending(path: "missing").removeContents(olderThan: 0)
+  }
+}
+
 private func capture(_ seconds: TimeInterval) throws -> Capture {
   Capture(
     date: Date(timeIntervalSince1970: seconds), application: "Notes",

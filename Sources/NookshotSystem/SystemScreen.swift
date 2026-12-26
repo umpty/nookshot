@@ -66,21 +66,7 @@ package final class SystemScreen: ScreenSource {
   package func windows() -> [WindowInfo] {
     let list = CGWindowListCopyWindowInfo(
       [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-    let windows = (list as? [[CFString: Any]] ?? []).compactMap { entry -> WindowInfo? in
-      guard let id = entry[kCGWindowNumber] as? CGWindowID,
-        let bounds = entry[kCGWindowBounds] as? [String: Any],
-        let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary)
-      else { return nil }
-      return WindowInfo(
-        id: id,
-        application: entry[kCGWindowOwnerName] as? String ?? "",
-        frame: frame,
-        layer: entry[kCGWindowLayer] as? Int ?? 0,
-        alpha: entry[kCGWindowAlpha] as? Double ?? 1,
-        process: entry[kCGWindowOwnerPID] as? Int32 ?? 0
-      )
-    }
-    return windows.selectable(own: getpid())
+    return (list as? [[CFString: Any]] ?? []).compactMap(WindowInfo.init).selectable(own: getpid())
   }
 
   /// Starts to look up what is on the screen, so that the next picture does not have to wait for it.
@@ -157,5 +143,23 @@ package final class SystemScreen: ScreenSource {
   @concurrent
   private static func trim(_ picture: Bitmap) async throws -> Bitmap {
     try picture.trimmed()
+  }
+}
+
+extension WindowInfo {
+  /// Reads an entry of the window list of the system.
+  package init?(_ entry: [CFString: Any]) {
+    guard let id = entry[kCGWindowNumber] as? CGWindowID,
+      let bounds = entry[kCGWindowBounds] as? [String: Any],
+      let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary)
+    else { return nil }
+    self.init(
+      id: id,
+      application: entry[kCGWindowOwnerName] as? String ?? "",
+      frame: frame,
+      layer: entry[kCGWindowLayer] as? Int ?? 0,
+      alpha: entry[kCGWindowAlpha] as? Double ?? 1,
+      process: entry[kCGWindowOwnerPID] as? Int32 ?? 0
+    )
   }
 }

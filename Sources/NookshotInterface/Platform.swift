@@ -39,8 +39,8 @@ package protocol HotKeys: AnyObject {
   /// Called when a combination may have become free, or a key has moved to another place on the keyboard.
   var changed: () -> Void { get set }
   /// Calls `action` when the keys are pressed in any program, until the registration is released.
-  /// An exclusive one fails when another program has the same keys.
-  func register(_ shortcut: Shortcut, exclusive: Bool, action: @escaping @MainActor () -> Void)
+  /// Fails when the system or another program does not let go of the keys.
+  func register(_ shortcut: Shortcut, action: @escaping @MainActor () -> Void)
     -> Result<HotKeyRegistration, ShortcutProblem>
 }
 
