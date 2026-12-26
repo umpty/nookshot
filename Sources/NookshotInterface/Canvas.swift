@@ -33,6 +33,7 @@ package final class Canvas: NSView {
   private var entry: TextEntry?
   private var patches: [Redaction.Patch] = []
   private var patchesFor: Drawing?
+  private var markElements: [UUID: MarkElement] = [:]
 
   package init(picture: Bitmap, editor: Editor) {
     self.picture = picture
@@ -484,8 +485,12 @@ package final class Canvas: NSView {
   // MARK: Accessibility
 
   package override func accessibilityChildren() -> [Any]? {
-    editor.drawing.marks.map { mark in
-      let element = MarkElement { [weak self] in self?.change { $0.select([mark.id]) } }
+    // Assistive technology keeps no element alive itself, and knows one again by its identity.
+    var elements: [UUID: MarkElement] = [:]
+    let children = editor.drawing.marks.map { mark in
+      let element =
+        markElements[mark.id]
+        ?? MarkElement { [weak self] in self?.change { $0.select([mark.id]) } }
       element.setAccessibilityRole(.button)
       element.setAccessibilityLabel(
         mark.label(
@@ -494,8 +499,11 @@ package final class Canvas: NSView {
       element.setAccessibilityParent(self)
       let frame = toView(mark.frame(scale: editor.scale))
       element.setAccessibilityFrame(host?.convertToScreen(convert(frame, to: nil)) ?? .zero)
+      elements[mark.id] = element
       return element
     }
+    markElements = elements
+    return children
   }
 }
 

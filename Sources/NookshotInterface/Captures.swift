@@ -38,6 +38,7 @@ package final class Captures {
   private var jobs: [UUID: Job] = [:]
   private var sessions: [UUID: Session] = [:]
   private var notKept: Set<UUID> = []
+  private var isWarm = false
   package private(set) var editors: [UUID: EditorWindow] = [:]
 
   package var historyChanged: () -> Void = {}
@@ -107,6 +108,7 @@ package final class Captures {
     let thumbnail = try await Self.thumbnail(
       capture.picture, drawing, fitting: preferences.previewSize.limits.largest)
     previews.show(id: capture.id, thumbnail: thumbnail, on: display)
+    warmUp()
   }
 
   // MARK: Pictures
@@ -267,8 +269,27 @@ package final class Captures {
     editor.window.setFrameOrigin(origin(of: editor.window.frame.size, in: area))
     editors[capture.id] = editor
     sessions[capture.id] = session
-    editorsChanged()
     present(editor.window)
+    editorsChanged()
+  }
+
+  /// Loads what every editor needs, so that the first one opens as fast as the next.
+  private func warmUp() {
+    guard !isWarm else { return }
+    isWarm = true
+    Task(priority: .utility) {
+      try? await Task.sleep(for: .seconds(Theme.Duration.confirm))
+      guard editors.isEmpty, let picture = try? Bitmap.blank(size: CGSize(width: 8, height: 8))
+      else { return }
+      let nothing = EditorWindow.Actions(
+        copy: { _ in false }, save: { _ in nil }, file: { _ in nil }, keep: { _ in },
+        isKept: { true },
+        closed: { _, _ in }, remember: { _, _ in })
+      let editor = EditorWindow(
+        title: "", picture: picture, drawing: Drawing(), tool: .select, styles: [:], room: .zero,
+        actions: nothing)
+      editor.window.layoutIfNeeded()
+    }
   }
 
   /// The middle of `area`, a little further for each editor that is open.

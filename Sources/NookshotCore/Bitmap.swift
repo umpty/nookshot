@@ -27,6 +27,10 @@ package enum Density: String, Sendable, CaseIterable, Codable {
 }
 
 extension Bitmap {
+  package static func blank(size: CGSize) throws -> Bitmap {
+    Bitmap(image: try Canvas(size: size, opaque: true).image(), scale: 1)
+  }
+
   /// The part inside `area`, in pixels from the upper left, as an sRGB copy that does not hold on to the rest.
   package func cropped(to area: CGRect) throws -> Bitmap {
     let area = area.integral.intersection(CGRect(origin: .zero, size: pixels))

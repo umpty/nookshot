@@ -315,7 +315,7 @@ func storedShortcuts() -> String {
 }
 
 /// The editors, which are the only ordinary windows with a toolbar this wide.
-func editors() -> [Shown] { windows().filter { $0.layer == 0 && $0.frame.width >= 760 } }
+func editors() -> [Shown] { windows().filter { $0.layer == 0 && $0.frame.width >= 900 } }
 
 /// The middle of the picture in an editor.
 func canvasCenter(_ editor: CGRect) -> CGPoint {
@@ -341,6 +341,7 @@ func editing(_ area: CGRect) {
   }
   let plain = reference(area, named: "edit-expected")
   takeArea()
+  wait(1)
   // Command E takes an area here, so the editor has its other key.
   key(kVK_Return, .maskCommand, down: true)
   let opened = waitFor { !editors().isEmpty }
@@ -406,8 +407,12 @@ func editing(_ area: CGRect) {
   // Dark, and closing without a copy brings the preview back.
   appearance(isDark: true)
   takeArea()
-  press(kVK_Return, .maskCommand)
-  _ = waitFor { !editors().isEmpty }
+  key(kVK_Return, .maskCommand, down: true)
+  let again = waitFor { !editors().isEmpty }
+  key(kVK_Return, .maskCommand, down: false)
+  check(
+    "the next editor opens within its budget", (again ?? .infinity) < 300,
+    "ms: \(again.map { Int($0) } ?? -1)")
   wait(1)
   if let editor = editors().first?.frame {
     let middle = canvasCenter(editor)
@@ -440,7 +445,27 @@ func appearance(isDark: Bool) {
   wait(1.5)
 }
 
-/// Goes through the menu in the menu bar to the newest capture.
+func frame(_ element: AXUIElement) -> CGRect? {
+  var place = CGPoint.zero
+  var size = CGSize.zero
+  guard let position = attribute(element, kAXPositionAttribute),
+    let extent = attribute(element, kAXSizeAttribute),
+    AXValueGetValue(position as! AXValue, .cgPoint, &place),
+    AXValueGetValue(extent as! AXValue, .cgSize, &size)
+  else { return nil }
+  return CGRect(origin: place, size: size)
+}
+
+func click(_ element: AXUIElement) {
+  guard let area = frame(element) else { return }
+  mouse(.mouseMoved, CGPoint(x: area.midX - 4, y: area.midY))
+  mouse(.mouseMoved, center(area))
+  wait(0.3)
+  mouse(.leftMouseDown, center(area))
+  mouse(.leftMouseUp, center(area))
+}
+
+/// Clicks through the menu in the menu bar to the newest capture.
 func openRecent() -> Bool {
   guard
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first
@@ -449,17 +474,20 @@ func openRecent() -> Bool {
   guard let bar = attribute(program, "AXExtrasMenuBar"),
     let item = (attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement])?.first
   else { return false }
-  // The press only returns when the menu is closed again.
-  Thread.detachNewThread { AXUIElementPerformAction(item, kAXPressAction as CFString) }
+  click(item)
+  wait(1)
+  guard let recent = elements(item).first(where: { labels($0).contains("Recent") }) else {
+    return false
+  }
+  click(recent)
   wait(1)
   _ = reference(nil, named: "menu-bar")
-  let entries = elements(item)
-  guard let recent = entries.first(where: { labels($0).contains("Recent") }) else { return false }
   let captures = elements(recent).filter {
     attribute($0, kAXRoleAttribute) as? String == kAXMenuItemRole
   }
   guard captures.count > 1 else { return false }
-  return AXUIElementPerformAction(captures[1], kAXPressAction as CFString) == .success
+  click(captures[1])
+  return true
 }
 
 let areaKeys = (code: kVK_ANSI_E, flags: CGEventFlags.maskCommand)

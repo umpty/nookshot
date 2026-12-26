@@ -25,7 +25,7 @@ enum Theme {
     static let titleBar: CGFloat = 52
     static let handle: CGFloat = 9
     static let focus: CGFloat = 2
-    static let editor = CGSize(width: 780, height: 420)
+    static let editor = CGSize(width: 920, height: 460)
   }
 
   enum Radius {
@@ -64,7 +64,10 @@ enum Theme {
 
   /// Colours of the editor around the picture.
   enum Canvas {
-    static let background = NSColor.underPageBackgroundColor
+    static let background = NSColor(name: nil) { appearance in
+      let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      return NSColor(white: isDark ? 0.13 : 0.9, alpha: 1)
+    }
     static let border = NSColor.separatorColor
     static let handle = NSColor.white
     static let selection = NSColor.controlAccentColor
