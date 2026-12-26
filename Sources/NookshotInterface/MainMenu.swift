@@ -131,8 +131,12 @@ package enum Mark {
       eye.lineWidth = 36
       eye.stroke()
       NSBezierPath(ovalIn: NSRect(x: 173, y: 181, width: 30, height: 30)).fill()
-      NSBezierPath(roundedRect: NSRect(x: 292, y: 176, width: 88, height: 40), xRadius: 20, yRadius: 20).fill()
-      NSBezierPath(roundedRect: NSRect(x: 132, y: 304, width: 248, height: 88), xRadius: 44, yRadius: 44).fill()
+      NSBezierPath(
+        roundedRect: NSRect(x: 292, y: 176, width: 88, height: 40), xRadius: 20, yRadius: 20
+      ).fill()
+      NSBezierPath(
+        roundedRect: NSRect(x: 132, y: 304, width: 248, height: 88), xRadius: 44, yRadius: 44
+      ).fill()
       return true
     }
     image.isTemplate = true

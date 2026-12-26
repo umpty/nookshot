@@ -27,16 +27,21 @@ for size in [16, 32, 128, 256, 512] {
     context.scaleBy(x: 824 * unit / 512, y: -824 * unit / 512)
     context.setFillColor(color(0x4f9dff))
     context.addPath(
-      CGPath(roundedRect: CGRect(x: 0, y: 0, width: 512, height: 512), cornerWidth: 115, cornerHeight: 115, transform: nil))
+      CGPath(
+        roundedRect: CGRect(x: 0, y: 0, width: 512, height: 512), cornerWidth: 115,
+        cornerHeight: 115, transform: nil))
     context.fillPath()
     context.setFillColor(color(0x111111))
     context.setStrokeColor(color(0x111111))
     context.setLineWidth(36)
     context.strokeEllipse(in: CGRect(x: 138, y: 146, width: 100, height: 100))
     context.fillEllipse(in: CGRect(x: 173, y: 181, width: 30, height: 30))
-    for bar in [CGRect(x: 292, y: 176, width: 88, height: 40), CGRect(x: 132, y: 304, width: 248, height: 88)] {
+    for bar in [
+      CGRect(x: 292, y: 176, width: 88, height: 40), CGRect(x: 132, y: 304, width: 248, height: 88),
+    ] {
       let radius = bar.height / 2
-      context.addPath(CGPath(roundedRect: bar, cornerWidth: radius, cornerHeight: radius, transform: nil))
+      context.addPath(
+        CGPath(roundedRect: bar, cornerWidth: radius, cornerHeight: radius, transform: nil))
       context.fillPath()
     }
     guard let image = context.makeImage(),

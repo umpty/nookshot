@@ -43,7 +43,8 @@ final class Stage: NSObject, NSApplicationDelegate {
   let text = NSTextView(frame: NSRect(x: 20, y: 20, width: 460, height: 60))
   let target = DropTarget(frame: NSRect(x: 0, y: 0, width: 160, height: 160))
   let targetWindow = NSWindow(
-    contentRect: NSRect(x: 830, y: 480, width: 160, height: 160), styleMask: .borderless, backing: .buffered, defer: false)
+    contentRect: NSRect(x: 830, y: 480, width: 160, height: 160), styleMask: .borderless,
+    backing: .buffered, defer: false)
   var ownShortcut = 0
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -447,7 +448,8 @@ func scenario() {
   let isDropped = waitFor(8) { onMain { Stage.shared.target.received != nil } } != nil
   let received = onMain { Stage.shared.target.received }
   check(
-    "dragging out gives the file", isDropped && received?.pixels == moved, "\(received?.name ?? "nothing arrived")")
+    "dragging out gives the file", isDropped && received?.pixels == moved,
+    "\(received?.name ?? "nothing arrived")")
   check("the preview closes after the drop", waitFor(3) { previews().isEmpty } != nil)
   closePreviews()
 
