@@ -478,8 +478,23 @@ func openRecent() -> Bool {
       (attribute(unsafeDowncast(bar, to: AXUIElement.self), kAXChildrenAttribute) as? [AXUIElement])?
       .first
   else { return false }
-  click(item)
+  hover(item)
+  if let area = frame(item) {
+    mouse(.leftMouseDown, center(area))
+    wait(0.15)
+    mouse(.leftMouseUp, center(area))
+  }
   wait(1)
+  _ = reference(nil, named: "menu-clicked")
+  let isOpen = elements(item).contains {
+    labels($0).contains("Recent") && (frame($0)?.width ?? 0) > 0
+  }
+  check("a click on the symbol in the menu bar opens the menu", isOpen)
+  if !isOpen {
+    // The press only returns when the menu is closed again.
+    Thread.detachNewThread { AXUIElementPerformAction(item, kAXPressAction as CFString) }
+    wait(1)
+  }
   guard let recent = elements(item).first(where: { labels($0).contains("Recent") }) else {
     return false
   }
