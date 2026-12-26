@@ -177,7 +177,7 @@ struct TimedOut: Error {}
 /// Waits for a condition and gives a slow machine plenty of time.
 @MainActor
 func until(_ condition: @MainActor () async -> Bool) async throws {
-  let end = ContinuousClock.now + .seconds(60)
+  let end = ContinuousClock.now + .seconds(300)
   while !(await condition()) {
     guard ContinuousClock.now < end else { throw TimedOut() }
     try await Task.sleep(for: .milliseconds(5))

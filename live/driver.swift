@@ -446,21 +446,23 @@ func appearance(isDark: Bool) {
 }
 
 func frame(_ element: AXUIElement) -> CGRect? {
-  var place = CGPoint.zero
-  var size = CGSize.zero
-  guard let position = attribute(element, kAXPositionAttribute),
-    let extent = attribute(element, kAXSizeAttribute),
-    AXValueGetValue(position as! AXValue, .cgPoint, &place),
-    AXValueGetValue(extent as! AXValue, .cgSize, &size)
-  else { return nil }
-  return CGRect(origin: place, size: size)
+  guard let value = attribute(element, "AXFrame") else { return nil }
+  var area = CGRect.zero
+  // The cast is to a type of Core Foundation, which cannot be checked.
+  return AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgRect, &area) ? area : nil
+}
+
+func hover(_ element: AXUIElement) {
+  guard let area = frame(element) else { return }
+  print("     \(labels(element)) at \(area)")
+  mouse(.mouseMoved, CGPoint(x: area.midX - 4, y: area.midY))
+  mouse(.mouseMoved, center(area))
+  wait(0.3)
 }
 
 func click(_ element: AXUIElement) {
   guard let area = frame(element) else { return }
-  mouse(.mouseMoved, CGPoint(x: area.midX - 4, y: area.midY))
-  mouse(.mouseMoved, center(area))
-  wait(0.3)
+  hover(element)
   mouse(.leftMouseDown, center(area))
   mouse(.leftMouseUp, center(area))
 }
@@ -472,14 +474,16 @@ func openRecent() -> Bool {
   else { return false }
   let program = AXUIElementCreateApplication(running.processIdentifier)
   guard let bar = attribute(program, "AXExtrasMenuBar"),
-    let item = (attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement])?.first
+    let item =
+      (attribute(unsafeDowncast(bar, to: AXUIElement.self), kAXChildrenAttribute) as? [AXUIElement])?
+      .first
   else { return false }
   click(item)
   wait(1)
   guard let recent = elements(item).first(where: { labels($0).contains("Recent") }) else {
     return false
   }
-  click(recent)
+  hover(recent)
   wait(1)
   _ = reference(nil, named: "menu-bar")
   let captures = elements(recent).filter {

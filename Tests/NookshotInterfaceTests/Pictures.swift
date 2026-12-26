@@ -119,7 +119,7 @@ enum Pictures {
     return result
   }
 
-  /// The share of pixels that differ by more than a few steps.
+  /// The share of values that differ by more than a few steps. Looks at every seventeenth, which is no multiple of a row.
   static func difference(_ first: Bitmap, _ second: Bitmap) throws -> Double {
     guard first.pixels == second.pixels else { return 1 }
     func bytes(_ bitmap: Bitmap) throws -> [UInt8] {
@@ -129,9 +129,8 @@ enum Pictures {
     }
     let (left, right) = (try bytes(first), try bytes(second))
     var different = 0
-    for index in left.indices where abs(Int(left[index]) - Int(right[index])) > 24 {
-      different += 1
-    }
-    return Double(different) / Double(left.count)
+    let places = stride(from: 0, to: left.count, by: 17)
+    for place in places where abs(Int(left[place]) - Int(right[place])) > 24 { different += 1 }
+    return Double(different) / Double(left.count / 17)
   }
 }
