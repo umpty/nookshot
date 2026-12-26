@@ -449,6 +449,11 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
     #expect(screen.forgotAccess == 1 && screen.askedForAccess == 1)
   }
 
+  private func choose(_ item: NSMenuItem?) throws {
+    let item = try #require(item)
+    #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
+  }
+
   @Test func menuOffersEverythingAndNamesTakenKeys() async throws {
     try await withBench { bench in
       let area = try #require(bench.store.current.shortcuts[.area])
@@ -468,15 +473,21 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       menu.showSettings = { pages.append($0) }
       #expect(menu.menu.item(at: 0)?.subtitle == "Used by another application")
       #expect(menu.menu.item(at: 1)?.keyEquivalent == "5")
-      for index in Action.allCases.indices { menu.menu.performActionForItem(at: index) }
+      for index in Action.allCases.indices { try choose(menu.menu.item(at: index)) }
       #expect(taken == Action.allCases)
       let recent = try #require(menu.menu.item(withTitle: "Recent")?.submenu)
-      recent.performActionForItem(at: 0)
+      try choose(recent.item(at: 0))
       #expect(reopened == [entry])
-      menu.menu.performActionForItem(at: menu.menu.indexOfItem(withTitle: "Settings…"))
+      try choose(menu.menu.item(withTitle: "Settings…"))
       #expect(pages == [.general])
       #expect(menu.menu.item(withTitle: "Quit Nookshot")?.keyEquivalent == "q")
     }
+  }
+
+  @Test func windowsHaveTheirUsualKeys() {
+    let items = WindowMenus.make().items.flatMap { $0.submenu?.items ?? [] }
+    #expect(items.map(\.keyEquivalent) == ["q", "z", "Z", "x", "c", "v", "a", "w", "m"])
+    #expect(items.allSatisfy { $0.action != nil })
   }
 
   @Test func menuBarIconFollowsTheMenuBar() throws {

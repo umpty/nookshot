@@ -85,6 +85,34 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   @objc private func settingsItem() { showSettings(.general) }
 }
 
+/// The menus that give the windows of the application their usual keys. They are never seen.
+@MainActor
+package enum WindowMenus {
+  package static func make() -> NSMenu {
+    let menu = NSMenu()
+    let edit = NSMenu(title: "Edit")
+    edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+    edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+    edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
+    edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
+    edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+    let window = NSMenu(title: "Window")
+    window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
+    window.addItem(
+      withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
+    let application = NSMenu()
+    application.addItem(
+      withTitle: "Quit Nookshot", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+    for submenu in [application, edit, window] {
+      let item = NSMenuItem()
+      item.submenu = submenu
+      menu.addItem(item)
+    }
+    return menu
+  }
+}
+
 /// The mark in the menu bar: the corner of a screen with a picture in it.
 @MainActor
 package enum Mark {

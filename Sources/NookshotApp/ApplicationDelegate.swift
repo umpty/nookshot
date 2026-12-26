@@ -41,6 +41,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     endOtherCopies()
+    NSApp.mainMenu = WindowMenus.make()
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = Mark.menuBarIcon()
     item.menu = menu.menu
