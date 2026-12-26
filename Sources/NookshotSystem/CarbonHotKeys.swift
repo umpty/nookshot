@@ -7,6 +7,7 @@ package import NookshotInterface
 @MainActor
 package final class CarbonHotKeys: HotKeys {
   private static let signature: OSType = 0x4e4b_5348
+  private static let watchInterval = Duration.milliseconds(10)
 
   package var changed: () -> Void = {}
   private var actions: [UInt32: @MainActor () -> Void] = [:]
@@ -40,8 +41,13 @@ package final class CarbonHotKeys: HotKeys {
   )
     -> Result<HotKeyRegistration, ShortcutProblem>
   {
-    let keyCode = UInt32(shortcut.keyCode(in: KeyboardMap.current))
-    let modifiers = Self.carbon(shortcut.modifiers)
+    hold(shortcut.keyCode(in: KeyboardMap.current), Self.carbon(shortcut.modifiers), action: action)
+  }
+
+  private func hold(_ keyCode: UInt16, _ modifiers: UInt32, action: @escaping @MainActor () -> Void)
+    -> Result<HotKeyRegistration, ShortcutProblem>
+  {
+    let keyCode = UInt32(keyCode)
     if Self.systemUses(keyCode, modifiers) { return .failure(.usedBySystem) }
     lastID += 1
     let id = lastID
@@ -62,6 +68,35 @@ package final class CarbonHotKeys: HotKeys {
         unsafe UnregisterEventHotKey(reference)
         self?.actions[id] = nil
       })
+  }
+
+  package func listen(
+    with modifiers: Shortcut.Modifiers,
+    heard: @escaping @MainActor (UInt16, ShortcutProblem?) -> Void
+  ) -> HotKeyRegistration {
+    var held: [HotKeyRegistration] = []
+    var taken: [UInt16: ShortcutProblem] = [:]
+    for key in Shortcut.recordable {
+      switch hold(key, Self.carbon(modifiers), action: { heard(key, nil) }) {
+      case .success(let registration): held.append(registration)
+      case .failure(let problem): taken[key] = problem
+      }
+    }
+    // A key that somebody else holds never arrives here. That it is down can be seen all the same.
+    let watch = Task {
+      while !Task.isCancelled {
+        if let (key, problem) = taken.first(where: {
+          CGEventSource.keyState(.combinedSessionState, key: $0.key)
+        }) {
+          return heard(key, problem)
+        }
+        try? await Task.sleep(for: Self.watchInterval)
+      }
+    }
+    return HotKeyRegistration {
+      watch.cancel()
+      for registration in held { registration.release() }
+    }
   }
 
   package static func carbon(_ modifiers: Shortcut.Modifiers) -> UInt32 {

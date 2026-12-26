@@ -33,6 +33,12 @@ package struct Shortcut: Sendable, Hashable, Codable {
     122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90,
   ]
 
+  /// The keys that make sense in a combination: letters, figures, signs, space, arrows and function keys.
+  package static let recordable: [UInt16] = {
+    let main = (0...50).filter { ![36, 48, 51].contains($0) }.map(UInt16.init)
+    return main + [123, 124, 125, 126] + functionKeys.sorted()
+  }()
+
   /// Without a modifier the key could no longer be typed.
   package var isUsable: Bool {
     Self.functionKeys.contains(keyCode)

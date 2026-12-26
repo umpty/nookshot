@@ -8,6 +8,12 @@ package final class ShortcutRecorder: NSButton {
   package var character: (UInt16) -> String? = { _ in nil }
   package var recorded: (Shortcut?) -> Void = { _ in }
   package var recording: (Bool) -> Void = { _ in }
+  /// Hears the combinations that would go to another program.
+  package var listen:
+    (Shortcut.Modifiers, @escaping @MainActor (UInt16, ShortcutProblem?) -> Void) ->
+      HotKeyRegistration? = { _, _ in nil }
+  package var refused: (Shortcut, ShortcutProblem) -> Void = { _, _ in }
+  private var listening: HotKeyRegistration?
   private var isRecording = false
 
   package init(name: String) {
@@ -43,6 +49,8 @@ package final class ShortcutRecorder: NSButton {
   private func end() {
     guard isRecording else { return }
     isRecording = false
+    listening?.release()
+    listening = nil
     recording(false)
     refresh()
   }
@@ -58,6 +66,21 @@ package final class ShortcutRecorder: NSButton {
 
   package override func performKeyEquivalent(with event: NSEvent) -> Bool {
     take(event) || super.performKeyEquivalent(with: event)
+  }
+
+  package override func flagsChanged(with event: NSEvent) {
+    super.flagsChanged(with: event)
+    guard isRecording else { return }
+    listening?.release()
+    listening = nil
+    let modifiers = Shortcut.Modifiers(event.modifierFlags)
+    guard !modifiers.isDisjoint(with: [.command, .control, .option]) else { return }
+    listening = listen(modifiers) { [weak self] keyCode, problem in
+      guard let self, isRecording else { return }
+      let shortcut = Shortcut(keyCode: keyCode, character: character(keyCode), modifiers: modifiers)
+      end()
+      if let problem { refused(shortcut, problem) } else { recorded(shortcut) }
+    }
   }
 
   private func take(_ event: NSEvent) -> Bool {
@@ -106,6 +129,8 @@ struct ShortcutField: NSViewRepresentable {
     let recorder = ShortcutRecorder(name: action.label)
     recorder.character = model.character
     recorder.recording = { $0 ? model.shortcuts.pause() : model.shortcuts.resume() }
+    recorder.listen = { model.shortcuts.listen(with: $0, heard: $1) }
+    recorder.refused = { model.refuse($0, for: action, because: $1) }
     recorder.recorded = { model.setShortcut($0, for: action) }
     return recorder
   }

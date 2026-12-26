@@ -89,7 +89,7 @@ The question of macOS whether Nookshot may keep recording without its own window
 
 ## Shortcuts
 
-Hot keys of Carbon need no permission and work in every program, also with combinations that a program uses itself, such as Command E. The header of the system says that an exclusive hot key is refused when another program has the same one. On macOS 27 that is only so when the other one is exclusive as well. Against an ordinary one ours is accepted, and the other program no longer gets the keys. So all of ours are exclusive: a shortcut either works, or Nookshot says that it is taken. Shortcuts that macOS uses itself are compared with its own list, because the system does not refuse them. When a program quits, ours are tried again.
+Hot keys of Carbon need no permission and work in every program, also with combinations that a program uses itself, such as Command E. The header of the system says that an exclusive hot key is refused when another program has the same one. On macOS 27 that is only so when the other one is exclusive as well. Against an ordinary one ours is accepted, and the other program no longer gets the keys. So all of ours are exclusive: a shortcut either works, or Nookshot says that it is taken. While a combination is being recorded, the keys of another program would never arrive. So as long as the modifiers are held, every key with them is held exclusively for that moment, and those that cannot be had are watched. Shortcuts that macOS uses itself are compared with its own list, because the system does not refuse them. When a program quits, ours are tried again.
 
 A shortcut is stored with its character and looked up again when the keyboard layout changes, so Command E stays on the key that types E.
 

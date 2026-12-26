@@ -365,6 +365,43 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
     #expect(recorder.title == "⌘E")
   }
 
+  private func flags(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+    try #require(
+      NSEvent.keyEvent(
+        with: .flagsChanged, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+        context: nil,
+        characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 55))
+  }
+
+  @Test func recorderHearsKeysThatAnotherProgramWouldGet() throws {
+    let hotKeys = FakeHotKeys()
+    let recorder = ShortcutRecorder(name: "Area")
+    recorder.character = { _ in "e" }
+    recorder.listen = { hotKeys.listen(with: $0, heard: $1) }
+    var recorded: [Shortcut?] = []
+    var refused: [Shortcut] = []
+    recorder.recorded = { recorded.append($0) }
+    recorder.refused = { shortcut, _ in refused.append(shortcut) }
+    recorder.flagsChanged(with: try flags(.command))
+    #expect(hotKeys.listening == nil)
+    recorder.begin()
+    recorder.flagsChanged(with: try flags(.shift))
+    #expect(hotKeys.listening == nil)
+    recorder.flagsChanged(with: try flags(.command))
+    #expect(hotKeys.listening == .command)
+    hotKeys.heard?(14, nil)
+    #expect(recorded == [commandE])
+    #expect(hotKeys.listening == nil)
+    recorder.begin()
+    recorder.flagsChanged(with: try flags(.command))
+    hotKeys.heard?(14, .usedByApplication)
+    #expect(refused == [commandE] && recorded.count == 1)
+    recorder.begin()
+    recorder.flagsChanged(with: try flags(.command))
+    recorder.flagsChanged(with: try flags([]))
+    #expect(hotKeys.listening == nil)
+  }
+
   @Test func modifiersSurviveBothWays() {
     let all: Shortcut.Modifiers = [.control, .option, .shift, .command]
     #expect(Shortcut.Modifiers(all.flags) == all)

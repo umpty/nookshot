@@ -13,7 +13,9 @@ if CommandLine.arguments[1] == "hold" {
   let status = RegisterEventHotKey(
     UInt32(kVK_ANSI_K), UInt32(cmdKey | optionKey), EventHotKeyID(signature: 1, id: 1),
     GetApplicationEventTarget(),
-    OptionBits(kEventHotKeyExclusive), &held)
+    OptionBits(
+      CommandLine.arguments[2] == "exclusive" ? kEventHotKeyExclusive : kEventHotKeyNoOptions),
+    &held)
   print("holds Option Command K: \(status)")
   NSApplication.shared.setActivationPolicy(.prohibited)
   NSApplication.shared.run()
@@ -524,24 +526,37 @@ func scenario() {
   check(
     "the new shortcut is stored", waitFor(5) { storedShortcuts().contains("\"j\"") } != nil,
     storedShortcuts())
-  let holder = try? Process.run(URL(filePath: CommandLine.arguments[0]), arguments: ["hold"])
-  wait(1.5)
-  _ = pressControl("Shortcut for Area")
-  wait(0.5)
-  press(kVK_ANSI_K, [.maskCommand, .maskAlternate])
-  let notice = waitFor(5) {
+  func record(against kind: String, _ condition: () -> Bool) -> Bool {
+    let holder = try? Process.run(
+      URL(filePath: CommandLine.arguments[0]), arguments: ["hold", kind])
+    wait(1.5)
+    _ = pressControl("Shortcut for Area")
+    wait(0.3)
+    key(kVK_Command, .maskCommand, down: true)
+    key(kVK_Option, [.maskCommand, .maskAlternate], down: true)
+    wait(0.2)
+    press(kVK_ANSI_K, [.maskCommand, .maskAlternate])
+    key(kVK_Option, .maskCommand, down: false)
+    key(kVK_Command, down: false)
+    let isRight = waitFor(5, condition) != nil
+    holder?.terminate()
+    return isRight
+  }
+  let isNamed = record(against: "exclusive") {
     settingsElements().contains {
       labels($0).contains { $0.contains("used by another application") }
     }
   }
-  check("a combination that is taken is named", notice != nil)
+  check("a combination that cannot be had is named", isNamed)
   check("and the old one stays", storedShortcuts().contains("\"j\""))
-  holder?.terminate()
+  _ = reference(nil, named: "settings-taken")
+  let isTaken = record(against: "ordinary") { storedShortcuts().contains("\"k\"") }
+  check("a combination of another program can be taken over", isTaken, storedShortcuts())
   _ = reference(nil, named: "settings-after")
   press(kVK_ANSI_W, .maskCommand)
   check("Command W closes them", waitFor(3) { settings() == nil } != nil)
   check("the program in use has the keyboard back", waitFor(3) { onMain { NSApp.isActive } } != nil)
-  press(kVK_ANSI_J, .maskCommand)
+  press(kVK_ANSI_K, [.maskCommand, .maskAlternate])
   check("the shortcut works after that", waitFor(5) { !overlays().isEmpty } != nil)
   drag(from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))
   check("and takes an area", waitFor(5) { !previews().isEmpty } != nil)

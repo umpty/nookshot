@@ -42,6 +42,13 @@ package protocol HotKeys: AnyObject {
   /// Fails when the system or another program does not let go of the keys.
   func register(_ shortcut: Shortcut, action: @escaping @MainActor () -> Void)
     -> Result<HotKeyRegistration, ShortcutProblem>
+  /// Calls `heard` for the next key that is pressed with `modifiers`, also when another program or the system would get
+  /// it. Says why when the combination cannot be had.
+  func listen(
+    with modifiers: Shortcut.Modifiers,
+    heard: @escaping @MainActor (UInt16, ShortcutProblem?) -> Void
+  )
+    -> HotKeyRegistration
 }
 
 /// A hot key that works until it is released.

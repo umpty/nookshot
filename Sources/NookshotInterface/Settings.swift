@@ -51,11 +51,18 @@ package final class SettingsModel {
   }
 
   package func setShortcut(_ shortcut: Shortcut?, for action: Action) {
-    let problem = shortcuts.set(shortcut, for: action)
-    refusals[action] = problem.map {
-      "\(shortcut?.label ?? "") \($0.label.prefix(1).lowercased() + $0.label.dropFirst())"
+    if let shortcut, let problem = shortcuts.set(shortcut, for: action) {
+      refuse(shortcut, for: action, because: problem)
+    } else {
+      if shortcut == nil { _ = shortcuts.set(nil, for: action) }
+      refusals[action] = nil
     }
     preferences = store.current
+  }
+
+  package func refuse(_ shortcut: Shortcut, for action: Action, because problem: ShortcutProblem) {
+    refusals[action] =
+      "\(shortcut.label) \(problem.label.prefix(1).lowercased() + problem.label.dropFirst())"
   }
 
   /// Why the shortcut of `action` does not work, or why the one just typed was not taken.

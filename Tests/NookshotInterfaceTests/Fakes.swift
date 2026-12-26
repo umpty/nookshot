@@ -59,6 +59,23 @@ final class FakeHotKeys: HotKeys {
     return .success(HotKeyRegistration { [weak self] in self?.active.removeAll { $0.id == id } })
   }
 
+  private(set) var listening: Shortcut.Modifiers?
+  private(set) var heard: (@MainActor (UInt16, ShortcutProblem?) -> Void)?
+
+  func listen(
+    with modifiers: Shortcut.Modifiers,
+    heard: @escaping @MainActor (UInt16, ShortcutProblem?) -> Void
+  )
+    -> HotKeyRegistration
+  {
+    listening = modifiers
+    self.heard = heard
+    return HotKeyRegistration { [weak self] in
+      self?.listening = nil
+      self?.heard = nil
+    }
+  }
+
   func press(_ shortcut: Shortcut) { active.first { $0.shortcut == shortcut }?.action() }
 }
 

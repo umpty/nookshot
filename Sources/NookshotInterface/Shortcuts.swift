@@ -32,6 +32,12 @@ package final class Shortcuts {
     registerAll()
   }
 
+  /// Hears the next key that is pressed with `modifiers`, whoever would get it.
+  package func listen(
+    with modifiers: Shortcut.Modifiers,
+    heard: @escaping @MainActor (UInt16, ShortcutProblem?) -> Void
+  ) -> HotKeyRegistration { hotKeys.listen(with: modifiers, heard: heard) }
+
   /// Uses `shortcut` from now on, or leaves everything as it was and says why.
   package func set(_ shortcut: Shortcut?, for action: Action) -> ShortcutProblem? {
     if let shortcut {
