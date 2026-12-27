@@ -80,7 +80,7 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
       size: picture.pixels, scale: picture.scale, drawing: drawing, tool: tool, styles: styles)
     canvas = Canvas(picture: picture, editor: editor)
     tools = ToolBar("editor", tools: Tool.groups)
-    let wanted = Self.size(for: editor, room: room)
+    var wanted = Self.size(for: editor, room: room, margin: Theme.Space.large)
     window = FreeWindow(
       contentRect: CGRect(origin: .zero, size: wanted),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
@@ -95,11 +95,11 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
     window.toolbar = tools.toolbar
     window.toolbarStyle = .unified
     // The toolbar takes another height than the title bar the size was made for.
-    var frame = window.frame
-    frame.size.height += wanted.height - window.contentLayoutRect.height
     let margin = window.buttonMargin
-    frame.size.width += 2 * (margin - Theme.Space.large)
-    frame.size.height += 2 * (margin - Theme.Space.large)
+    wanted = Self.size(for: editor, room: room, margin: margin)
+    var frame = window.frame
+    frame.size.width = wanted.width
+    frame.size.height += wanted.height - window.contentLayoutRect.height
     window.setFrame(frame, display: false)
     let content = NSView(frame: CGRect(origin: .zero, size: window.contentLayoutRect.size))
     window.contentView = content
@@ -122,8 +122,8 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
     refresh()
   }
 
-  private static func size(for editor: Editor, room: CGSize) -> CGSize {
-    let margin = 2 * Theme.Space.large
+  private static func size(for editor: Editor, room: CGSize, margin: CGFloat) -> CGSize {
+    let margin = 2 * margin
     let wanted = CGSize(
       width: editor.extent.width / editor.scale + margin,
       height: editor.extent.height / editor.scale + margin + Theme.Size.bar)

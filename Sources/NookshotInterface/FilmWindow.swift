@@ -48,21 +48,21 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
     screen = FilmScreen(player: player)
     bar = TrimBar(range: reel.choice.range)
     controls = FilmControls(bar: bar, choice: reel.choice)
-    let wanted = Self.size(for: reel.film.size, room: room)
+    let first = Self.size(for: reel.film.size, room: room, margin: Theme.Space.large)
     window = FreeWindow(
-      contentRect: CGRect(origin: .zero, size: wanted),
+      contentRect: CGRect(origin: .zero, size: first),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
     super.init()
-    build(title, size: wanted)
+    build(title, room: room)
     connect()
     refresh()
     load()
   }
 
-  private static func size(for film: CGSize, room: CGSize) -> CGSize {
+  private static func size(for film: CGSize, room: CGSize, margin side: CGFloat) -> CGSize {
     let least = Theme.Size.film
     let margin = CGSize(
-      width: 2 * Theme.Space.large, height: 2 * Theme.Space.large + FilmControls.height)
+      width: 2 * side, height: 2 * side + FilmControls.height)
     // A pixel of the recording is one of the screen when there is room for it.
     let ratio = min(
       0.5, (room.width - margin.width) / film.width, (room.height - margin.height) / film.height)
@@ -71,7 +71,7 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
       height: max(least.height, film.height * ratio + margin.height).rounded())
   }
 
-  private func build(_ title: String, size: CGSize) {
+  private func build(_ title: String, room: CGSize) {
     window.title = title
     window.isReleasedWhenClosed = false
     window.contentMinSize = Theme.Size.film
@@ -80,11 +80,11 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
     window.delegate = self
     window.toolbar = tools.toolbar
     window.toolbarStyle = .unified
-    var frame = window.frame
-    frame.size.height += size.height - window.contentLayoutRect.height
     let margin = window.buttonMargin
-    frame.size.width += 2 * (margin - Theme.Space.large)
-    frame.size.height += 2 * (margin - Theme.Space.large)
+    let size = Self.size(for: reel.film.size, room: room, margin: margin)
+    var frame = window.frame
+    frame.size.width = size.width
+    frame.size.height += size.height - window.contentLayoutRect.height
     window.setFrame(frame, display: false)
     let content = NSView(frame: CGRect(origin: .zero, size: window.contentLayoutRect.size))
     window.contentView = content

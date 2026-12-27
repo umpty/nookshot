@@ -535,7 +535,9 @@ struct Gallery {
         let context = try Pictures.canvas(image.size, scale: scale)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        image.draw(in: CGRect(origin: .zero, size: image.size))
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+          image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
         NSGraphicsContext.restoreGraphicsState()
         recent.row([("\(item.title), \(item.subtitle ?? "")", try #require(context.makeImage()))])
       }

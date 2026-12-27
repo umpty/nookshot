@@ -191,7 +191,13 @@ func windows() -> [Shown] {
 }
 
 func overlays() -> [Shown] { windows().filter { $0.layer == 1000 } }
-func previews() -> [Shown] { windows().filter { $0.layer == 25 && $0.frame.height > 60 } }
+/// The cards. Each lies on a window with its shadow, which is larger on every side.
+func previews() -> [Shown] {
+  let all = windows().filter { $0.layer == 25 && $0.frame.height > 60 }
+  return all.filter { one in
+    !all.contains { $0.id != one.id && one.frame.insetBy(dx: 1, dy: 1).contains($0.frame) }
+  }
+}
 
 struct Pixels: Equatable {
   let width: Int

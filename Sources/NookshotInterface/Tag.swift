@@ -40,8 +40,11 @@ package final class Tag: NSView {
   package override var isFlipped: Bool { true }
   package override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  private func words(_ width: CGFloat = .infinity) -> Words {
-    Words(content?.text ?? "", Theme.Face.figures, Theme.OnPicture.text, width: width)
+  /// How wide the words may be. A text that was made shorter to fit is not made shorter again when it is drawn.
+  private var most: CGFloat = .infinity
+
+  private var words: Words {
+    Words(content?.text ?? "", Theme.Face.figures, Theme.OnPicture.text, width: most)
   }
 
   private var iconRoom: CGFloat { content?.icon == nil ? 0 : Self.iconWidth + Theme.Space.tiny }
@@ -49,7 +52,8 @@ package final class Tag: NSView {
   /// The size the content wants, up to `width`.
   package func size(upTo width: CGFloat = .infinity) -> CGSize {
     let room = 2 * Theme.Space.small + iconRoom
-    return CGSize(width: min(width, words(width - room).width + room), height: Theme.Size.tag)
+    most = width - room
+    return CGSize(width: min(width, words.width + room), height: Theme.Size.tag)
   }
 
   package override func draw(_ dirtyRect: NSRect) {
@@ -65,6 +69,6 @@ package final class Tag: NSView {
       room.origin.x += iconRoom
       room.size.width -= iconRoom
     }
-    words(room.width).draw(in: context, room, .left)
+    words.draw(in: context, room, .left)
   }
 }
