@@ -34,4 +34,6 @@ package final class SystemLoginItem: LoginItem {
       try SMAppService.mainApp.unregister()
     }
   }
+
+  package func openSettings() { SMAppService.openSystemSettingsLoginItems() }
 }

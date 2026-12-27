@@ -48,21 +48,21 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
     screen = FilmScreen(player: player)
     bar = TrimBar(range: reel.choice.range)
     controls = FilmControls(bar: bar, choice: reel.choice)
-    let wanted = Self.size(for: reel.film.size, room: room)
+    let first = Self.size(for: reel.film.size, room: room, margin: Theme.Space.large)
     window = FreeWindow(
-      contentRect: CGRect(origin: .zero, size: wanted),
+      contentRect: CGRect(origin: .zero, size: first),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
     super.init()
-    build(title, size: wanted)
+    build(title, room: room)
     connect()
     refresh()
     load()
   }
 
-  private static func size(for film: CGSize, room: CGSize) -> CGSize {
+  private static func size(for film: CGSize, room: CGSize, margin side: CGFloat) -> CGSize {
     let least = Theme.Size.film
     let margin = CGSize(
-      width: 2 * Theme.Space.large, height: 2 * Theme.Space.large + Theme.Size.filmBar)
+      width: 2 * side, height: 2 * side + FilmControls.height)
     // A pixel of the recording is one of the screen when there is room for it.
     let ratio = min(
       0.5, (room.width - margin.width) / film.width, (room.height - margin.height) / film.height)
@@ -71,7 +71,7 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
       height: max(least.height, film.height * ratio + margin.height).rounded())
   }
 
-  private func build(_ title: String, size: CGSize) {
+  private func build(_ title: String, room: CGSize) {
     window.title = title
     window.isReleasedWhenClosed = false
     window.contentMinSize = Theme.Size.film
@@ -80,7 +80,10 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
     window.delegate = self
     window.toolbar = tools.toolbar
     window.toolbarStyle = .unified
+    let margin = window.buttonMargin
+    let size = Self.size(for: reel.film.size, room: room, margin: margin)
     var frame = window.frame
+    frame.size.width = size.width
     frame.size.height += size.height - window.contentLayoutRect.height
     window.setFrame(frame, display: false)
     let content = NSView(frame: CGRect(origin: .zero, size: window.contentLayoutRect.size))
@@ -97,6 +100,9 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
       controls.bottomAnchor.constraint(equalTo: content.bottomAnchor),
     ])
     window.initialFirstResponder = screen
+    screen.margin = margin
+    controls.margin = margin
+    tools.align(to: margin, in: window)
   }
 
   private func connect() {
@@ -126,8 +132,12 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
       screen.poster = try? await reel.film.picture(at: reel.choice.range.start)
       let size = CGSize(width: 0, height: Theme.Size.strip * 2)
       bar.show(await reel.film.strip(Self.stripCount, fitting: size))
+      isDrawn = true
     }
   }
+
+  /// Whether the pictures of the strip are there.
+  package private(set) var isDrawn = false
 
   private func refresh() {
     bar.show(reel.choice.range, position: position)
@@ -317,6 +327,8 @@ package final class FilmScreen: NSView {
   private let layerOfPlayer: AVPlayerLayer
   private let picture = CALayer()
   var press: (Key) -> Void = { _ in }
+  /// The distance of the picture to all sides.
+  var margin: CGFloat = Theme.Space.large { didSet { needsLayout = true } }
   /// What is shown until the player is ready.
   var poster: CGImage? { didSet { picture.contents = poster } }
 
@@ -338,14 +350,14 @@ package final class FilmScreen: NSView {
   package override var acceptsFirstResponder: Bool { true }
   package override var wantsUpdateLayer: Bool { true }
   package override func updateLayer() {
-    layer?.backgroundColor = Theme.Canvas.background.cgColor
+    layer?.backgroundColor = Theme.Window.background.cgColor
   }
 
   package override func layout() {
     super.layout()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    let area = bounds.insetBy(dx: Theme.Space.large, dy: Theme.Space.large)
+    let area = bounds.insetBy(dx: margin, dy: margin)
     picture.frame = area
     layerOfPlayer.frame = area
     CATransaction.commit()

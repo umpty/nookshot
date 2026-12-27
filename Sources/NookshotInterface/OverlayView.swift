@@ -10,8 +10,7 @@ package final class OverlayView: NSView {
   private let highlight = CALayer()
   private let crosshair = CAShapeLayer()
   private let crosshairEdge = CAShapeLayer()
-  private let sizeText = CATextLayer()
-  private let sizeBackground = CALayer()
+  private let label = Tag()
   private var filmBar: FilmBar?
   var input: (TargetSelector.Input) -> Void = { _ in }
   var choose: (FilmSwitch) -> Void = { _ in }
@@ -27,11 +26,12 @@ package final class OverlayView: NSView {
     wantsLayer = true
     build()
     for sublayer in [
-      shade, highlight, outlineEdge, outline, crosshairEdge, crosshair, sizeBackground,
+      shade, highlight, outlineEdge, outline, crosshairEdge, crosshair,
     ] {
       sublayer.contentsScale = display.scale
       root.addSublayer(sublayer)
     }
+    addSubview(label)
     setAccessibilityElement(true)
     setAccessibilityRole(.image)
     setAccessibilityLabel("Capture area")
@@ -47,23 +47,14 @@ package final class OverlayView: NSView {
   private func build() {
     shade.fillRule = .evenOdd
     shade.fillColor = Theme.OnPicture.shade.cgColor
+    // A light and a dark line side by side, so that one of them is seen on every picture. What is between them is exact.
     for (line, edge) in [(outline, outlineEdge), (crosshair, crosshairEdge)] {
       line.fillColor = nil
       line.strokeColor = Theme.OnPicture.line.cgColor
-      line.lineWidth = Theme.Size.line / display.scale
       edge.fillColor = nil
       edge.strokeColor = Theme.OnPicture.edge.cgColor
-      edge.lineWidth = 3 * Theme.Size.line / display.scale
     }
-    highlight.borderWidth = 2 * Theme.Size.line
-    sizeBackground.backgroundColor = Theme.OnPicture.tag.cgColor
-    sizeBackground.cornerRadius = Theme.Radius.small
-    sizeText.font = Theme.Face.figures
-    sizeText.fontSize = Theme.Face.figures.pointSize
-    sizeText.foregroundColor = Theme.OnPicture.tagText.cgColor
-    sizeText.contentsScale = display.scale
-    sizeText.alignmentMode = .center
-    sizeBackground.addSublayer(sizeText)
+    highlight.borderWidth = Theme.Line.strong
   }
 
   /// Shows how a recording will be made.
@@ -95,7 +86,7 @@ package final class OverlayView: NSView {
     let aims = here && selection == nil && selector.mode == .area
     showCrosshair(aims ? local(selector.pointer) : nil)
     guard here else {
-      sizeBackground.isHidden = true
+      label.content = nil
       return
     }
     let pointer = local(selector.pointer)
@@ -111,7 +102,7 @@ package final class OverlayView: NSView {
       let pixel = display.pixels(of: CGRect(origin: selector.pointer, size: .zero)).origin
       showTag("\(Int(pixel.x)), \(Int(pixel.y))", near: pointer)
     } else {
-      sizeBackground.isHidden = true
+      label.content = nil
     }
   }
 
@@ -130,10 +121,13 @@ package final class OverlayView: NSView {
     path.addRect(bounds)
     path.addRect(selection)
     shade.path = path
-    let around = CGMutablePath()
-    around.addRect(selection.insetBy(dx: -outline.lineWidth / 2, dy: -outline.lineWidth / 2))
-    outline.path = around
-    outlineEdge.path = around
+    func around(_ distance: CGFloat) -> CGPath {
+      let path = CGMutablePath()
+      path.addRect(selection.insetBy(dx: -distance, dy: -distance))
+      return path
+    }
+    outline.path = around(outline.lineWidth / 2)
+    outlineEdge.path = around(outline.lineWidth + outlineEdge.lineWidth / 2)
   }
 
   private func showWindow(_ window: CGRect?) {
@@ -141,8 +135,8 @@ package final class OverlayView: NSView {
     guard let window else { return }
     effectiveAppearance.performAsCurrentDrawingAppearance {
       highlight.backgroundColor =
-        Theme.OnPicture.window.withAlphaComponent(Theme.OnPicture.windowStrength).cgColor
-      highlight.borderColor = Theme.OnPicture.window.cgColor
+        Theme.Accent.fill.withAlphaComponent(Theme.OnPicture.windowStrength).cgColor
+      highlight.borderColor = Theme.Accent.fill.cgColor
     }
     highlight.frame = window
   }
@@ -151,34 +145,31 @@ package final class OverlayView: NSView {
     crosshair.isHidden = point == nil
     crosshairEdge.isHidden = point == nil
     guard let point else { return }
-    let half = crosshair.lineWidth / 2
-    let path = CGMutablePath()
-    path.move(to: CGPoint(x: point.x + half, y: 0))
-    path.addLine(to: CGPoint(x: point.x + half, y: bounds.maxY))
-    path.move(to: CGPoint(x: 0, y: point.y + half))
-    path.addLine(to: CGPoint(x: bounds.maxX, y: point.y + half))
-    crosshair.path = path
-    crosshairEdge.path = path
+    func cross(_ distance: CGFloat) -> CGPath {
+      let path = CGMutablePath()
+      path.move(to: CGPoint(x: point.x + distance, y: 0))
+      path.addLine(to: CGPoint(x: point.x + distance, y: bounds.maxY))
+      path.move(to: CGPoint(x: 0, y: point.y + distance))
+      path.addLine(to: CGPoint(x: bounds.maxX, y: point.y + distance))
+      return path
+    }
+    crosshair.path = cross(crosshair.lineWidth / 2)
+    crosshairEdge.path = cross(-crosshairEdge.lineWidth / 2)
   }
 
   private func showTag(_ text: String, near corner: CGPoint) {
-    let size = (text as NSString).size(withAttributes: [.font: Theme.Face.figures])
-    let label = CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
-    let whole = CGSize(
-      width: label.width + 2 * Theme.Space.small, height: label.height + Theme.Space.small)
-    var origin = CGPoint(x: corner.x + Theme.Space.medium, y: corner.y + Theme.Space.medium)
-    if origin.x + whole.width > bounds.maxX {
-      origin.x = corner.x - Theme.Space.medium - whole.width
+    label.content = Tag.Content(text)
+    let size = label.size(upTo: bounds.width - 2 * Theme.Space.small)
+    let away = Theme.Space.medium
+    var origin = CGPoint(x: corner.x + away, y: corner.y + away)
+    if origin.x + size.width > bounds.maxX - Theme.Space.tiny {
+      origin.x = corner.x - away - size.width
     }
-    if origin.y + whole.height > bounds.maxY {
-      origin.y = corner.y - Theme.Space.medium - whole.height
+    if origin.y + size.height > bounds.maxY - Theme.Space.tiny {
+      origin.y = corner.y - away - size.height
     }
-    sizeBackground.isHidden = false
-    sizeBackground.frame = CGRect(
-      origin: CGPoint(x: max(0, origin.x), y: max(0, origin.y)), size: whole)
-    sizeText.frame = CGRect(
-      x: Theme.Space.small, y: Theme.Space.tiny, width: label.width, height: label.height)
-    sizeText.string = text
+    label.frame = CGRect(
+      origin: CGPoint(x: max(0, origin.x).rounded(), y: max(0, origin.y).rounded()), size: size)
   }
 
   // MARK: Input

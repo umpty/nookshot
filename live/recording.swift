@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import Carbon.HIToolbox
+import CoreAudio
 
 // Records with the installed application, and looks into the files that come out.
 
@@ -134,6 +135,9 @@ func newest(besides known: Set<String>) -> Recorded? {
 }
 
 func hoverCard() {
+  // A card that is still coming in may slide away below a pointer that rests.
+  wait(0.6)
+  mouse(.mouseMoved, CGPoint(x: 600, y: 600))
   guard let card = cards().first?.frame else { return }
   mouse(.mouseMoved, CGPoint(x: card.midX, y: card.maxY - 8))
   mouse(.mouseMoved, CGPoint(x: card.midX + 2, y: card.maxY - 10))
@@ -183,7 +187,14 @@ func recording() {
     return runner
   }
   areaRecording()
-  soundRecording()
+  if hasSoundDevice(kAudioHardwarePropertyDefaultOutputDevice),
+    hasSoundDevice(kAudioHardwarePropertyDefaultInputDevice)
+  {
+    soundRecording()
+  } else {
+    skip("recordings with sound", because: "this Mac has no device that plays and listens")
+    recordingWithoutDevice()
+  }
   onMain { runner.rest() }
   stillRecording()
   onMain { runner.run() }
@@ -195,7 +206,6 @@ func recording() {
   onMain { runner.run() }
   cutOff()
   takenOver()
-  manyCaptures()
   onMain { runner.removeFromSuperview() }
 }
 
@@ -230,12 +240,15 @@ func areaRecording() {
   _ = reference(nil, named: "record-preview")
   let film = newest(besides: known)
   let summary = film?.summary ?? "none"
-  check("the size is even", film?.size == CGSize(width: 400, height: 240), summary)
+  // The area is an odd number of points wide, which is an odd number of pixels only where a point has one.
+  let size = CGSize(
+    width: (filmed.width * density / 2).rounded(.down) * 2, height: filmed.height * density)
+  check("the size is even", film?.size == size, summary)
   check("the length is right", (film?.duration ?? 0) > 3 && (film?.duration ?? 0) < 7, summary)
   check(
     "it moves", Double(film?.frames ?? 0) > 15 * (film?.duration ?? .infinity), summary)
   let picture = film?.picture(at: 1, named: "record-frame")
-  let cropped = before.flatMap { $0.columns(400) }
+  let cropped = before.flatMap { $0.columns(Int(size.width)) }
   let difference = picture.flatMap { picture in
     cropped.map { picture.difference(to: $0, steps: 24) }
   }
@@ -273,17 +286,30 @@ func allowMicrophone() {
       return CGRect(dictionaryRepresentation: bounds as CFDictionary)
     }.first { $0.width > 200 && $0.height > 150 }
   }
-  guard waitFor(5, { question() != nil }) != nil, let area = question() else { return }
-  wait(1)
+  // It grows when it comes, so its size is only right after a moment.
+  guard waitFor(5, { question() != nil }) != nil else { return }
+  wait(1.5)
+  guard let area = question() else { return }
   _ = reference(nil, named: "record-question")
-  let button = CGPoint(x: area.minX + area.width * 0.73, y: area.maxY - area.height * 0.12)
+  // Some systems draw the window of a question larger than what is seen of it, so its button is asked for by name.
+  let named = NSRunningApplication.runningApplications(
+    withBundleIdentifier: "com.apple.UserNotificationCenter"
+  ).first.flatMap { program in
+    elements(AXUIElementCreateApplication(program.processIdentifier)).first {
+      labels($0).contains("Allow") && attribute($0, kAXRoleAttribute) as? String == kAXButtonRole
+    }.flatMap(frame)
+  }
+  let button =
+    named.map(center)
+    ?? CGPoint(x: area.minX + area.width * 0.73, y: area.maxY - area.height * 0.12)
   mouse(.mouseMoved, button)
   wait(0.2)
   mouse(.leftMouseDown, button)
   wait(0.1)
   mouse(.leftMouseUp, button)
   check(
-    "the system asks once for the microphone", waitFor(5) { question() == nil } != nil, "\(area)")
+    "the system asks once for the microphone", waitFor(5) { question() == nil } != nil,
+    "\(area), button \(named.map { "\($0)" } ?? "without a name")")
 }
 
 func soundRecording() {
@@ -327,6 +353,27 @@ func soundRecording() {
   check("the copy has both in one", result?.loudness.count == 1, result?.summary ?? "none")
 }
 
+/// Sound and microphone are on, and the Mac has no device for them. That is no reason to lose the picture.
+func recordingWithoutDevice() {
+  let known = Recorded.folders()
+  overlayForRecording()
+  press(kVK_ANSI_S)
+  press(kVK_ANSI_M)
+  wait(0.3)
+  drag(from: filmed.origin, to: CGPoint(x: filmed.maxX, y: filmed.maxY))
+  allowMicrophone()
+  let started = waitFor(5) { !outlines(filmed).isEmpty }
+  wait(3)
+  _ = reference(nil, named: "record-no-device")
+  press(recordKeys.code, recordKeys.flags)
+  let shown = waitFor(10) { !cards().isEmpty }
+  let film = newest(besides: known)
+  check(
+    "without a sound device there is still a recording",
+    started != nil && shown != nil && (film?.duration ?? 0) > 2, film?.summary ?? "none")
+  closeCards()
+}
+
 /// Where nothing moves there may be one frame only.
 func stillRecording() {
   let known = Recorded.folders()
@@ -360,21 +407,208 @@ func footprint() -> Double {
   return parts[2].hasPrefix("G") ? value * 1000 : parts[2].hasPrefix("K") ? value / 1000 : value
 }
 
-/// Many captures in a row must not add up.
-func manyCaptures() {
-  func take(_ count: Int) {
-    for _ in 0..<count {
-      press(kVK_ANSI_3, otherKeys)
-      _ = waitFor { !cards().isEmpty }
-      closeCards()
-    }
-    wait(2)
+func openFiles() -> Int {
+  let pipe = Pipe()
+  let tool = Process()
+  tool.executableURL = URL(filePath: "/bin/bash")
+  tool.arguments = ["-c", "lsof -p $(pgrep -x nookshot) 2> /dev/null | wc -l"]
+  tool.standardOutput = pipe
+  try? tool.run()
+  tool.waitUntilExit()
+  let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+  return Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? .max
+}
+
+/// Puts 500 captures into the history, which is more than most people ever have.
+func fillHistory() {
+  // With the usual shortcuts, because the key for Edit on a card is another one when Command E takes an area.
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    defaults write \(identifier) historyLimit -int 1000; defaults delete \(identifier) shortcuts
+    """)
+  _ = reference(nil, named: "history-picture")
+  let picture = try? Data(contentsOf: pictures.appending(path: "history-picture.png"))
+  for index in 0..<500 {
+    let id = UUID().uuidString
+    let folder = historyFolder.appending(path: id)
+    let date = Date(timeIntervalSinceNow: -Double(index + 1) * 3600).timeIntervalSinceReferenceDate
+    let record =
+      "{\"version\":1,\"entry\":{\"id\":\"\(id)\",\"date\":\(date),\"application\":\"Notes\",\"isOpen\":false}}"
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try? picture?.write(to: folder.appending(path: "picture.png"))
+    try? Data(record.utf8).write(to: folder.appending(path: "capture.json"))
   }
-  take(5)
-  let before = footprint()
-  take(40)
-  let after = footprint()
-  check("40 captures leave no memory behind", after < before + 15, "\(before) MB, then \(after) MB")
+  run("open /Applications/nookshot.app; sleep 5")
+}
+
+/// Goes through the menu in the menu bar, one name after the other. Says whether all of them were there.
+func chooseInMenu(_ names: String...) -> Bool {
+  guard let item = statusItem() else { return false }
+  // A made click on the menu bar gets lost at times, and a press by assistive technology does not. It only returns
+  // when the menu is closed again.
+  Thread.detachNewThread { AXUIElementPerformAction(item, kAXPressAction as CFString) }
+  var place = item
+  for name in names {
+    func find() -> AXUIElement? {
+      elements(place).first { labels($0).contains(name) && (frame($0)?.width ?? 0) > 0 }
+    }
+    guard waitFor(5, { find() != nil }) != nil, let next = find() else {
+      for _ in names { press(kVK_Escape) }
+      return false
+    }
+    place = next
+    if name != names.last { hover(next) }
+    wait(0.5)
+  }
+  click(place)
+  return true
+}
+
+/// Whether the keyboard went from this program to a window of the application.
+func hasKeyboard() -> Bool { onMain { !NSApp.isActive } }
+
+/// Opens the window with all captures through the menu, and closes it. Says what went wrong.
+func showLibrary() -> String? {
+  guard chooseInMenu("Recent", "All Captures…") else { return "the menu item of all captures" }
+  guard waitFor(5, { !filmWindows().isEmpty }) != nil else { return "the window of all captures" }
+  guard waitFor(5, hasKeyboard) != nil else { return "the keyboard for all captures" }
+  wait(1)
+  _ = reference(nil, named: "captures")
+  for _ in 0..<4 { press(kVK_PageDown) }
+  wait(0.5)
+  press(kVK_ANSI_W, .maskCommand)
+  return waitFor(5) { filmWindows().isEmpty } == nil ? "the end of all captures" : nil
+}
+
+/// Opens the window of the newest preview with its key, once it has come in and the pointer has moved onto it.
+func openCard() -> Bool {
+  guard waitFor(10, { !cards().isEmpty }) != nil else { return false }
+  hoverCard()
+  press(kVK_ANSI_E, .maskCommand)
+  if let time = waitFor(5, { !filmWindows().isEmpty }) {
+    print("     a card opened after \(Int(time)) ms")
+    return true
+  }
+  // Whether the card shows its buttons says whether it noticed the pointer.
+  _ = reference(nil, named: "card-not-opened")
+  print("     a card did not open, \(cards().count) are there")
+  let late = waitFor(15) { !filmWindows().isEmpty }
+  print("     and \(late.map { "came \(Int($0)) ms later" } ?? "never came")")
+  return false
+}
+
+/// One round of what people do all day: captures that stack and go, the editor, a recording with its window, all
+/// captures. Says what did not open or close.
+func useEverything() -> [String] {
+  var missing: [String] = []
+  for _ in 0..<6 {
+    press(kVK_ANSI_3, otherKeys)
+    wait(0.6)
+  }
+  if cards().count < 2 { missing.append("previews") }
+  closeCards()
+  press(kVK_ANSI_3, otherKeys)
+  if !openCard() { missing.append("editor") }
+  wait(0.5)
+  type(kVK_Escape)
+  type(kVK_Escape)
+  if waitFor(5, { filmWindows().isEmpty }) == nil { missing.append("end of the editor") }
+  wait(0.5)
+  closeCards()
+  press(recordScreenKeys.code, recordScreenKeys.flags)
+  wait(3)
+  press(recordScreenKeys.code, recordScreenKeys.flags)
+  if !openCard() { missing.append("window of the recording") }
+  wait(1)
+  type(kVK_Escape)
+  if waitFor(5, { filmWindows().isEmpty }) == nil { missing.append("end of the recording") }
+  wait(0.5)
+  closeCards()
+  if let problem = showLibrary() { missing.append(problem) }
+  if !cards().isEmpty { missing.append("end of the previews") }
+  return missing
+}
+
+/// The same things again and again must not add up, and between them there is nothing to do. `minutes` is the least time.
+func endurance(minutes: Double) {
+  fillHistory()
+  let begin = Date()
+  var used: [(memory: Double, files: Int)] = []
+  var missing: [String] = []
+  var idle: [Double] = []
+  repeat {
+    let round = used.count + 1
+    missing += useEverything().map { "\($0) in round \(round)" }
+    wait(3)
+    let before = processorTime()
+    wait(10)
+    idle.append(processorTime() - before)
+    used.append((footprint(), openFiles()))
+    let (memory, files) = used[used.count - 1]
+    let time = Int(-begin.timeIntervalSinceNow)
+    let rest = String(format: "%.2f", idle[idle.count - 1])
+    print(
+      "     round \(used.count) at \(time) s: \(Int(memory)) MB, \(files) files,", terminator: " ")
+    print("\(processorTime()) s of processor time, \(rest) s of it in 10 idle seconds")
+    fflush(stdout)
+  } while -begin.timeIntervalSinceNow < minutes * 60 || used.count < 4
+  let (first, last) = (used[1], used[used.count - 1])
+  check("everything opens and closes in every round", missing.isEmpty, "\(missing)")
+  check(
+    "the rounds leave no memory behind", last.memory < first.memory + 30,
+    "\(first.memory) MB, then \(last.memory) MB")
+  check(
+    "and no open files", last.files <= first.files + 8, "\(first.files), then \(last.files)")
+  let middle = idle.sorted()[idle.count / 2]
+  check("between them it is idle", middle < 0.2, String(format: "%.2f s in 10 s", middle))
+}
+
+/// It opens at login, and the Finder puts the next version in its place. That one has no permission yet, so this comes
+/// last.
+func updated() {
+  run("open /Applications/nookshot.app; sleep 2")
+  /// The switch, not the words beside it.
+  func loginSwitch() -> AXUIElement? {
+    settingsElements().first {
+      labels($0).contains("Open at login")
+        && attribute($0, kAXRoleAttribute) as? String != kAXStaticTextRole
+    }
+  }
+  func opensAtLogin() -> Bool? {
+    _ = pressControl("General")
+    wait(1)
+    return (loginSwitch().flatMap { attribute($0, kAXValueAttribute) } as? NSNumber)?.boolValue
+  }
+  let before = opensAtLogin()
+  let isPressed =
+    loginSwitch().map { AXUIElementPerformAction($0, kAXPressAction as CFString) == .success }
+    ?? false
+  wait(2)
+  check(
+    "opening at login can be switched on", before == false && opensAtLogin() == true,
+    "\(String(describing: before)), pressed \(isPressed), then \(String(describing: opensAtLogin()))"
+  )
+  _ = reference(nil, named: "login-on")
+  // Another version has another signature, and so another fingerprint.
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    rm -rf "$RUNNER_TEMP/next" && mkdir "$RUNNER_TEMP/next"
+    ditto /Applications/nookshot.app "$RUNNER_TEMP/next/nookshot.app"
+    plutil -replace CFBundleShortVersionString -string 99.0.0 "$RUNNER_TEMP/next/nookshot.app/Contents/Info.plist"
+    codesign --force --options runtime --entitlements packaging/entitlements.plist --sign - "$RUNNER_TEMP/next/nookshot.app"
+    osascript -e "tell application \\"Finder\\" to duplicate (POSIX file \\"$RUNNER_TEMP/next/nookshot.app\\" as alias) to (path to applications folder) with replacing"
+    codesign --verify --strict /Applications/nookshot.app && open /Applications/nookshot.app; sleep 4
+    """)
+  let version = Bundle(path: "/Applications/nookshot.app")?.infoDictionary?[
+    "CFBundleShortVersionString"]
+  check("the new version is in the place of the old one", version as? String == "99.0.0")
+  // The window that asks for the permission again is in front, so the settings come from the menu.
+  let isThere = chooseInMenu("Settings…")
+  wait(1.5)
+  check("it still opens at login", isThere && opensAtLogin() == true, "menu \(isThere)")
+  _ = reference(nil, named: "login-after")
 }
 
 /// The history is off, and another copy opens in the middle of a recording, as after an update.
@@ -383,19 +617,19 @@ func takenOver() {
     """
     pkill -x nookshot; sleep 2
     defaults write \(identifier) historyLimit -int 0
-    open /Applications/Nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 4
     """)
   press(kVK_ANSI_3, otherKeys)
   _ = waitFor { !cards().isEmpty }
   press(recordScreenKeys.code, recordScreenKeys.flags)
   wait(5)
-  run("open -n /Applications/Nookshot.app")
+  run("open -n /Applications/nookshot.app")
   wait(8)
   _ = reference(nil, named: "taken-over")
   check("a second copy brings back the picture and the recording", cards().count == 2)
   let film = newest(besides: [])
   check("the recording is whole", (film?.duration ?? 0) > 3.5, film?.summary ?? "none")
-  run("pkill -9 -x nookshot; sleep 1; open /Applications/Nookshot.app; sleep 5")
+  run("pkill -9 -x nookshot; sleep 1; open /Applications/nookshot.app; sleep 5")
   check("both survive a crash", cards().count == 2)
   closeCards()
   wait(2)
@@ -409,7 +643,7 @@ func takenOver() {
     """
     pkill -x nookshot; sleep 2
     defaults delete \(identifier) historyLimit
-    open /Applications/Nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 4
     """)
 }
 
@@ -447,7 +681,7 @@ func screenRecording() {
   let film = newest(besides: known)
   let screen = CGDisplayBounds(CGMainDisplayID())
   check(
-    "it is the whole screen", film?.size.width == screen.width, film?.summary ?? "none")
+    "it is the whole screen", film?.size.width == screen.width * density, film?.summary ?? "none")
   _ = film?.picture(at: 3, named: "record-screen-frame")
   closeCards()
 }
@@ -466,7 +700,7 @@ func windowRecording() {
   let film = newest(besides: known)
   let size = onMain { Stage.shared.window.frame.size }
   check(
-    "in its size", abs((film?.size.width ?? 0) - size.width) < 2,
+    "in its size", abs((film?.size.width ?? 0) - size.width * density) < 2 * density,
     "\(film?.summary ?? "none") for \(size)")
   _ = film?.picture(at: 1, named: "record-window-frame")
 }
@@ -532,7 +766,7 @@ func cutOff() {
   run("pkill -9 -x nookshot")
   wait(1)
   let left = newest(besides: known)?.duration ?? 0
-  run("open /Applications/Nookshot.app")
+  run("open /Applications/nookshot.app")
   check("a recording that was cut off comes back", waitFor(15) { !cards().isEmpty } != nil)
   wait(1)
   _ = reference(nil, named: "recovered")
@@ -558,7 +792,7 @@ func fullDisk() {
     hdiutil create -quiet -size 900m -fs APFS -volname small "$RUNNER_TEMP/small.dmg"
     hdiutil attach -quiet -nobrowse -mountpoint "\(folder)" "$RUNNER_TEMP/small.dmg"
     df -m "\(folder)" | tail -1
-    open /Applications/Nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 4
     """)
   press(recordScreenKeys.code, recordScreenKeys.flags)
   wait(4)
@@ -577,6 +811,6 @@ func fullDisk() {
     pkill -x nookshot; sleep 2
     hdiutil detach -quiet -force "\(folder)"; rmdir "\(folder)"
     mv "\(folder).aside" "\(folder)"
-    open /Applications/Nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 4
     """)
 }

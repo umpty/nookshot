@@ -178,6 +178,9 @@ final class FakeLogin: LoginItem {
   struct Refused: Error {}
   var isEnabled = false
   var refuses = false
+  private(set) var openedSettings = 0
+
+  func openSettings() { openedSettings += 1 }
 
   func setEnabled(_ enabled: Bool) throws {
     if refuses { throw Refused() }
@@ -245,6 +248,9 @@ final class Bench {
   private final class Relay {
     var present: (NSWindow) -> Void = { _ in }
   }
+
+  /// Lets go of the windows that would be on the screen, as the system does when they are closed.
+  func forgetWindows() { presented = [] }
 
   func tearDown() {
     try? FileManager.default.removeItem(at: folder)

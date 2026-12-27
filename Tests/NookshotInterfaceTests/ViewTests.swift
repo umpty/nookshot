@@ -131,7 +131,7 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
   @Test func previewsStackAndTheOldestWaits() async throws {
     try await withBench { bench in
       for _ in 0..<6 { await bench.capturer.take(.screen) }
-      let height = PreviewSize.medium.card(for: CGSize(width: 1200, height: 800)).height
+      let height = PreviewSize.medium.card.height
       #expect(bench.previews.entries.count == 6)
       #expect(
         bench.previews.entries.filter(\.isShown).count == Int((760 - 32 + 12) / (height + 12)))
@@ -234,7 +234,7 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       let nobody = Nobody()
       bench.previews.show(
         id: UUID(),
-        thumbnail: try Pictures.desktop(size: CGSize(width: 240, height: 160), scale: 2),
+        picture: try Pictures.desktop(size: CGSize(width: 240, height: 160), scale: 2),
         on: 1, owner: nobody)
       let card = try #require(bench.previews.entries.first?.card)
       card.mouseDown(with: try mouse(.leftMouseDown, 100, 20))
@@ -278,30 +278,6 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       let close = try #require(buttons.first { $0.accessibilityLabel() == "Close" })
       #expect(close.accessibilityPerformPress())
       #expect(bench.previews.entries.isEmpty)
-    }
-  }
-
-  @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
-  func cardIsDrawn(_ appearance: NSAppearance.Name) throws {
-    let suffix = appearance == .aqua ? "light" : "dark"
-    let shapes = [
-      "wide": CGSize(width: 900, height: 200), "usual": CGSize(width: 1200, height: 800),
-      "tiny": CGSize(width: 40, height: 30),
-    ]
-    for (name, size) in shapes {
-      let picture = try Pictures.desktop(size: size, scale: 2)
-      let thumbnail = try picture.thumbnail(fitting: PreviewSize.medium.limits.largest, scale: 2)
-      let card = PreviewCard(
-        size: PreviewSize.medium.card(for: size), thumbnail: thumbnail,
-        stack: PreviewStack(side: .left))
-      try Pictures.draw(card, named: "card-\(name)-\(suffix)", appearance: appearance, padding: 16)
-      card.setHovered(true)
-      try Pictures.draw(
-        card, named: "card-\(name)-hover-\(suffix)", appearance: appearance, padding: 16)
-      card.show(message: "No access to Pictures", isProblem: true)
-      try Pictures.draw(
-        card, named: "card-\(name)-problem-\(suffix)", appearance: appearance, padding: 16)
-      #expect(card.messageText == "No access to Pictures")
     }
   }
 }
@@ -530,7 +506,14 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       login.refuses = true
       model.setOpensAtLogin(false)
       #expect(model.opensAtLogin)
-      #expect(model.loginProblem == "Not allowed by macOS")
+      #expect(model.loginProblem == "Refused by macOS")
+      model.openLoginItems()
+      #expect(login.openedSettings == 1)
+      try Pictures.draw(
+        SettingsWindow(model: model).pageView(.general), named: "settings-login-refused")
+      login.refuses = false
+      model.setOpensAtLogin(true)
+      #expect(model.loginProblem == nil)
     }
   }
 
@@ -617,7 +600,7 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       #expect(reopened == [entry])
       try choose(menu.menu.item(withTitle: "Settings…"))
       #expect(pages == [.general])
-      #expect(menu.menu.item(withTitle: "Quit Nookshot")?.keyEquivalent == "q")
+      #expect(menu.menu.item(withTitle: "Quit nookshot")?.keyEquivalent == "q")
     }
   }
 

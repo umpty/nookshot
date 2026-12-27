@@ -96,24 +96,24 @@ macOS ties the permission to record the screen to the signature of the program. 
 | A certificate made by ourselves | The identifier and the hash of the certificate | The permission stays |
 | Ad hoc with a requirement that names only the identifier | The identifier | The permission stays, for every program that takes the same identifier |
 
-The last one is ruled out: any program could then record the screen in the name of Nookshot.
+The last one is ruled out: any program could then record the screen in the name of nookshot.
 
-With ad hoc signatures Nookshot notices that it had the permission before, says so, removes the old entry with `tccutil` when the user clicks Allow, and asks again. That is one click, one switch and a restart for every update.
+With ad hoc signatures nookshot notices that it had the permission before, says so, removes the old entry with `tccutil` when the user clicks Allow, and asks again. That is one click, one switch and a restart for every update.
 
 **Proposal: one certificate for code signing, made by ourselves, for all versions.** What it changes: the permission survives every update. What it does not change: macOS does not trust it, so the first start still goes through Open Anyway in System Settings, and the monthly question stays. Risks:
 
-- Whoever has the private key can make a program that macOS takes for Nookshot, with its permission. There is no way to revoke it. So the key exists in one secret of the `release` environment, which only a release tag can read, and in one offline backup. The job that signs runs no code of the project.
+- Whoever has the private key can make a program that macOS takes for nookshot, with its permission. There is no way to revoke it. So the key exists in one secret of the `release` environment, which only a release tag can read, and in one offline backup. The job that signs runs no code of the project.
 - When the key is lost or has to be replaced, everybody gives the permission once more.
 - It is made for 20 years, because an expired certificate can no longer sign, and a new one is a new identity.
 - A later membership means one more change of identity, and one more question.
 
 It needs a decision of the owner, because the key is a secret of the organization. Nothing of it is made yet.
 
-The question of macOS whether Nookshot may keep recording without its own window picker comes at the first capture and then about once a month. It is asked of every program of this kind, there is no setting against it, and the ways around it change files that belong to the system. Nookshot does not.
+The question of macOS whether nookshot may keep recording without its own window picker comes at the first capture and then about once a month. It is asked of every program of this kind, there is no setting against it, and the ways around it change files that belong to the system. nookshot does not.
 
 ## Shortcuts
 
-Hot keys of Carbon need no permission and work in every program, also with combinations that a program uses itself, such as Command E. The header of the system says that an exclusive hot key is refused when another program has the same one. On macOS 27 that is only so when the other one is exclusive as well. Against an ordinary one ours is accepted, and the other program no longer gets the keys. So all of ours are exclusive: a shortcut either works, or Nookshot says that it is taken. While a combination is being recorded, the keys of another program would never arrive. So as long as the modifiers are held, every key with them is held exclusively for that moment, and those that cannot be had are watched. Shortcuts that macOS uses itself are compared with its own list, because the system does not refuse them. When a program quits, ours are tried again.
+Hot keys of Carbon need no permission and work in every program, also with combinations that a program uses itself, such as Command E. The header of the system says that an exclusive hot key is refused when another program has the same one. On macOS 27 that is only so when the other one is exclusive as well. Against an ordinary one ours is accepted, and the other program no longer gets the keys. So all of ours are exclusive: a shortcut either works, or nookshot says that it is taken. While a combination is being recorded, the keys of another program would never arrive. So as long as the modifiers are held, every key with them is held exclusively for that moment, and those that cannot be had are watched. Shortcuts that macOS uses itself are compared with its own list, because the system does not refuse them. When a program quits, ours are tried again.
 
 A shortcut is stored with its character and looked up again when the keyboard layout changes, so Command E stays on the key that types E.
 

@@ -1,9 +1,15 @@
-app := Nookshot
+app := nookshot
 binary := nookshot
 COVERAGE := 80
 VERSION ?= $(shell dist/bin/$(binary) --version)
 
-.PHONY: bundle
+.PHONY: bundle gallery
+
+# Every view in every state as sheets of pictures, drawn without a window.
+gallery:
+	rm -rf dist/gallery
+	mkdir -p dist/gallery
+	NOOKSHOT_GALLERY="$(CURDIR)/dist/gallery" swift test --filter Gallery
 
 bundle: contents := .build/bundle/$(app).app/Contents
 bundle: build notices

@@ -27,6 +27,8 @@ package final class SettingsModel {
     opensAtLogin = login.isEnabled
   }
 
+  package func openLoginItems() { login.openSettings() }
+
   package func update(_ change: (inout Preferences) -> Void) {
     store.update(change)
     preferences = store.current
@@ -76,7 +78,7 @@ package final class SettingsModel {
       try login.setEnabled(isOn)
       loginProblem = nil
     } catch {
-      loginProblem = "Not allowed by macOS"
+      loginProblem = "Refused by macOS"
     }
     opensAtLogin = login.isEnabled
   }
@@ -124,7 +126,7 @@ package struct SettingsView: View {
   }
 
   package var body: some View {
-    Form {
+    VStack(spacing: Theme.Space.wide) {
       switch page {
       case .general: general
       case .shortcuts: shortcuts
@@ -132,47 +134,62 @@ package struct SettingsView: View {
       case .recording: recording
       }
     }
-    .formStyle(.grouped)
-    .scrollDisabled(true)
-    .fixedSize(horizontal: false, vertical: true)
+    .padding(Theme.Space.large)
     .frame(width: Theme.Size.settingsWidth)
+    .fixedSize(horizontal: false, vertical: true)
   }
 
   @ViewBuilder private var general: some View {
-    Section("After Capture") {
-      Toggle("Show preview", isOn: model.contains(.preview))
-      Toggle("Copy", isOn: model.contains(.copy))
-      Toggle("Save", isOn: model.contains(.save))
-      Toggle("Sound", isOn: model.binding(\.sound))
+    SettingsSection("After Capture") {
+      SettingsRow("Show preview") { switchControl("Show preview", model.contains(.preview)) }
+      SettingsRow("Copy") { switchControl("Copy", model.contains(.copy)) }
+      SettingsRow("Save") { switchControl("Save", model.contains(.save)) }
+      SettingsRow("Sound") { switchControl("Sound", model.binding(\.sound)) }
     }
-    Section("Preview") {
-      Picker("Side", selection: model.binding(\.previewSide)) {
+    SettingsSection("Preview") {
+      menu("Side", model.binding(\.previewSide)) {
         Text("Left").tag(PreviewSide.left)
         Text("Right").tag(PreviewSide.right)
       }
-      Picker("Size", selection: model.binding(\.previewSize)) {
+      menu("Size", model.binding(\.previewSize)) {
         Text("Small").tag(PreviewSize.small)
         Text("Medium").tag(PreviewSize.medium)
         Text("Large").tag(PreviewSize.large)
       }
     }
-    Section("Application") {
-      Toggle(isOn: Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin)) {
-        Text("Open at login")
-        if let problem = model.loginProblem { ProblemText(problem) }
+    SettingsSection("Application") {
+      SettingsRow("Open at login", problem: model.loginProblem) {
+        HStack(spacing: Theme.Space.medium) {
+          if model.loginProblem != nil { Button("Login Items") { model.openLoginItems() } }
+          switchControl(
+            "Open at login", Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
+        }
       }
-      Picker("History", selection: model.binding(\.historyLimit)) {
+      menu("History", model.binding(\.historyLimit)) {
         ForEach(historyLimits, id: \.self) { limit in
           Text(limit == 0 ? "Off" : "\(limit) captures").tag(limit)
         }
       }
       if model.preferences.historyLimit > 0 {
-        Picker("History size", selection: model.binding(\.historySize)) {
+        menu("History size", model.binding(\.historySize)) {
           ForEach(historySizes, id: \.self) { size in
             Text(size == 0 ? "No limit" : "\(size) GB").tag(size)
           }
         }
       }
+    }
+  }
+
+  private func switchControl(_ label: String, _ isOn: Binding<Bool>) -> some View {
+    Toggle(label, isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+  }
+
+  private func menu<Value: Hashable>(
+    _ label: String, _ selection: Binding<Value>, @ViewBuilder choices: () -> some View
+  ) -> some View {
+    SettingsRow(label) {
+      Picker(label, selection: selection, content: choices).labelsHidden().pickerStyle(.menu)
+        .filling().frame(width: Theme.Size.fieldWidth, alignment: .trailing)
     }
   }
 
@@ -184,48 +201,49 @@ package struct SettingsView: View {
     Set(Preferences.historyLimits + [model.preferences.historyLimit]).sorted()
   }
 
-  @ViewBuilder private var shortcuts: some View {
-    Section {
+  private var shortcuts: some View {
+    SettingsSection {
       ForEach(Action.allCases, id: \.self) { action in
-        LabeledContent {
-          ShortcutField(action: action, model: model).fixedSize()
-        } label: {
-          Text(action.label)
-          if let problem = model.problem(of: action) { ProblemText(problem) }
+        SettingsRow(action.label, problem: model.problem(of: action)) {
+          ShortcutField(action: action, model: model)
+            .frame(width: Theme.Size.fieldWidth, height: Theme.Size.control)
         }
       }
     }
   }
 
   @ViewBuilder private var recording: some View {
-    Section {
-      Picker("Format", selection: model.binding(\.film.format)) {
+    SettingsSection {
+      menu("Format", model.binding(\.film.format)) {
         Text("MP4").tag(FilmFormat.mp4)
         Text("GIF").tag(FilmFormat.gif)
       }
       if model.preferences.film.format == .mp4 {
-        Picker("Codec", selection: model.binding(\.film.codec)) {
+        menu("Codec", model.binding(\.film.codec)) {
           Text("H.264").tag(FilmCodec.h264)
           Text("HEVC").tag(FilmCodec.hevc)
         }
       } else {
-        Picker("Width", selection: model.binding(\.film.gifWidth)) {
+        menu("Width", model.binding(\.film.gifWidth)) {
           ForEach(gifWidths, id: \.self) { width in
             Text(width == 0 ? "As on screen" : "\(width) px").tag(width)
           }
         }
       }
-      Picker("Frames per second", selection: model.binding(\.film.framesPerSecond)) {
+      menu("Frames per second", model.binding(\.film.framesPerSecond)) {
         ForEach(frameRates, id: \.self) { rate in Text("\(rate)").tag(rate) }
       }
     }
-    Section {
-      Toggle("System sound", isOn: model.binding(\.film.systemSound))
-        .disabled(model.preferences.film.format == .gif)
-      Toggle("Microphone", isOn: model.binding(\.film.microphone))
-        .disabled(model.preferences.film.format == .gif)
-      Toggle("Pointer", isOn: model.binding(\.film.pointer))
-      Toggle("Clicks", isOn: model.binding(\.film.clicks))
+    SettingsSection {
+      let hasSound = model.preferences.film.format == .mp4
+      SettingsRow("System sound") {
+        switchControl("System sound", model.binding(\.film.systemSound)).disabled(!hasSound)
+      }
+      SettingsRow("Microphone") {
+        switchControl("Microphone", model.binding(\.film.microphone)).disabled(!hasSound)
+      }
+      SettingsRow("Pointer") { switchControl("Pointer", model.binding(\.film.pointer)) }
+      SettingsRow("Clicks") { switchControl("Clicks", model.binding(\.film.clicks)) }
     }
   }
 
@@ -238,51 +256,129 @@ package struct SettingsView: View {
   }
 
   @ViewBuilder private var files: some View {
-    Section {
-      LabeledContent("Folder") {
-        Button(model.preferences.folder.lastPathComponent) { model.chooseFolder() }
-          .help(model.preferences.folder.path(percentEncoded: false))
+    SettingsSection {
+      SettingsRow("Folder") {
+        Button {
+          model.chooseFolder()
+        } label: {
+          Text(model.preferences.folder.lastPathComponent).lineLimit(1).truncationMode(.middle)
+            .frame(maxWidth: .infinity)
+        }
+        .filling().frame(width: Theme.Size.nameWidth)
+        .help(model.preferences.folder.path(percentEncoded: false))
       }
-      LabeledContent {
-        TextField("Name", text: model.binding(\.namePattern)).labelsHidden().multilineTextAlignment(
-          .trailing
-        )
-        .frame(width: Theme.Size.nameWidth)
-      } label: {
-        Text("Name")
-        Text(model.exampleName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-          .truncationMode(.middle)
+      SettingsRow("Name", note: model.exampleName) {
+        TextField("Name", text: model.binding(\.namePattern)).labelsHidden()
+          .textFieldStyle(.roundedBorder).frame(width: Theme.Size.nameWidth)
       }
-      LabeledContent("Fields") {
-        HStack(spacing: Theme.Space.small) {
+      SettingsRow("Fields") {
+        HStack(spacing: Theme.Space.tiny) {
           ForEach(NamePattern.fields, id: \.self) { field in
-            Button(field) { model.update { $0.namePattern += field } }.controlSize(.small)
+            Button {
+              model.update { $0.namePattern += field }
+            } label: {
+              Text(field).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
+            }
           }
         }
+        .controlSize(.small).filling().frame(width: Theme.Size.nameWidth)
       }
     }
-    Section {
-      Picker("Format", selection: model.binding(\.format)) {
+    SettingsSection {
+      menu("Format", model.binding(\.format)) {
         Text("PNG").tag(BitmapFormat.png)
         Text("JPG").tag(BitmapFormat.jpg)
       }
       if model.preferences.format == .jpg {
-        LabeledContent("Quality") {
+        SettingsRow("Quality") {
           HStack(spacing: Theme.Space.small) {
-            Slider(value: model.binding(\.quality), in: Preferences.qualities).labelsHidden()
-              .accessibilityLabel("Quality")
             Text(model.preferences.quality, format: .percent.precision(.fractionLength(0)))
-              .monospacedDigit()
-              .frame(width: Theme.Space.wide * 2, alignment: .trailing)
+              .monospacedDigit().foregroundStyle(.secondary)
+            Slider(value: model.binding(\.quality), in: Preferences.qualities).labelsHidden()
+              .accessibilityLabel("Quality").frame(width: Theme.Size.fieldWidth)
           }
         }
       }
-      Picker("Density", selection: model.binding(\.density)) {
+      menu("Density", model.binding(\.density)) {
         Text("As on screen").tag(Density.full)
         Text("1x").tag(Density.single)
       }
-      Toggle("Window shadow", isOn: model.binding(\.windowShadow))
+      SettingsRow("Window shadow") {
+        switchControl("Window shadow", model.binding(\.windowShadow))
+      }
     }
+  }
+}
+
+extension View {
+  /// Buttons and menus as wide as the room they get. Before macOS 26 they are that by themselves.
+  @ViewBuilder fileprivate func filling() -> some View {
+    if #available(macOS 26, *) { buttonSizing(.flexible) } else { self }
+  }
+}
+
+/// Rows that belong together on one plate, with a line between them.
+private struct SettingsSection<Rows: View>: View {
+  private let title: String?
+  private let rows: Rows
+
+  init(_ title: String? = nil, @ViewBuilder rows: () -> Rows) {
+    self.title = title
+    self.rows = rows()
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.small) {
+      if let title {
+        Text(title).font(.system(size: 13, weight: .semibold))
+          .padding(.leading, Theme.Space.medium).accessibilityAddTraits(.isHeader)
+      }
+      VStack(spacing: 0) {
+        Group(subviews: rows) { rows in
+          ForEach(rows) { row in
+            row
+            if row.id != rows.last?.id { Divider().padding(.horizontal, Theme.Space.medium) }
+          }
+        }
+      }
+      .background(
+        Color(nsColor: Theme.Window.plate), in: .rect(cornerRadius: Theme.Radius.card))
+    }
+  }
+}
+
+/// A name at the left and a control at the right, always of one height unless something is wrong.
+private struct SettingsRow<Control: View>: View {
+  private let title: String
+  private let note: String?
+  private let problem: String?
+  private let control: Control
+
+  init(
+    _ title: String, note: String? = nil, problem: String? = nil,
+    @ViewBuilder control: () -> Control
+  ) {
+    self.title = title
+    self.note = note
+    self.problem = problem
+    self.control = control()
+  }
+
+  var body: some View {
+    HStack(spacing: Theme.Space.medium) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).font(.system(size: 13))
+        if let note {
+          Text(note).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            .truncationMode(.middle)
+        }
+        if let problem { ProblemText(problem) }
+      }
+      Spacer(minLength: 0)
+      control
+    }
+    .padding(.horizontal, Theme.Space.medium)
+    .frame(height: note == nil && problem == nil ? Theme.Size.row : Theme.Size.rowWithNote)
   }
 }
 
@@ -292,8 +388,8 @@ struct ProblemText: View {
   init(_ text: String) { self.text = text }
 
   var body: some View {
-    Label(text, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(
-      Color(nsColor: .systemRed))
+    Text(text).font(.system(size: 11)).foregroundStyle(Color(nsColor: Theme.Window.problem))
+      .lineLimit(1).truncationMode(.middle)
   }
 }
 

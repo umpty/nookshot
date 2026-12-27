@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import CoreAudio
 
 // Uses the installed application the way a person does, and looks at the result from outside.
 guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
@@ -31,9 +32,37 @@ func check(_ name: String, _ isRight: Bool, _ detail: @autoclosure () -> String 
   if !isRight { failures += 1 }
 }
 
+var skipped: [String] = []
+
+/// Names what this Mac cannot show. A worker of GitHub can show everything, so there it is a failure.
+func skip(_ name: String, because reason: String) {
+  if ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" {
+    return check(name, false, reason)
+  }
+  print("SKIP \(name): \(reason)")
+  skipped.append(name)
+}
+
+/// Whether there is a device that plays, or one that listens.
+func hasSoundDevice(_ selector: AudioObjectPropertySelector) -> Bool {
+  var address = AudioObjectPropertyAddress(
+    mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+    mElement: kAudioObjectPropertyElementMain)
+  var device = AudioDeviceID(kAudioObjectUnknown)
+  var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+  let status = AudioObjectGetPropertyData(
+    AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+  return status == noErr && device != kAudioObjectUnknown
+}
+
 func onMain<Value: Sendable>(_ body: @MainActor @Sendable () -> Value) -> Value {
   DispatchQueue.main.sync { MainActor.assumeIsolated(body) }
 }
+
+/// How many pixels a point has on this display: one on a worker of GitHub, two on most Macs.
+let density =
+  CGFloat(CGDisplayCopyDisplayMode(CGMainDisplayID())?.pixelWidth ?? 1)
+  / max(1, CGDisplayBounds(CGMainDisplayID()).width)
 
 func wait(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 
@@ -58,7 +87,7 @@ final class Stage: NSObject, NSApplicationDelegate {
   let text = NSTextView(frame: NSRect(x: 20, y: 20, width: 460, height: 60))
   let target = DropTarget(frame: NSRect(x: 0, y: 0, width: 160, height: 160))
   let targetWindow = NSWindow(
-    contentRect: NSRect(x: 830, y: 480, width: 160, height: 160), styleMask: .borderless,
+    contentRect: NSRect(x: 830, y: 100, width: 160, height: 160), styleMask: .borderless,
     backing: .buffered, defer: false)
   var ownShortcut = 0
 
@@ -85,8 +114,19 @@ final class Stage: NSObject, NSApplicationDelegate {
     NSApp.activate(ignoringOtherApps: true)
     Thread.detachNewThread {
       wait(2)
-      scenario()
-      print(failures == 0 ? "all live tests passed" : "\(failures) live tests failed")
+      if let minutes = ProcessInfo.processInfo.environment["LONG"].flatMap(Double.init), minutes > 0
+      {
+        endurance(minutes: minutes)
+      } else {
+        scenario()
+        endurance(minutes: 0)
+        updated()
+      }
+      if !skipped.isEmpty { print("\(skipped.count) live tests skipped: \(skipped)") }
+      print(
+        failures > 0
+          ? "\(failures) live tests failed"
+          : skipped.isEmpty ? "all live tests passed" : "all other live tests passed")
       exit(failures == 0 ? 0 : 1)
     }
   }
@@ -180,7 +220,7 @@ func windows() -> [Shown] {
   let list =
     CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
   return list.compactMap { entry in
-    guard entry[kCGWindowOwnerName as String] as? String == "Nookshot",
+    guard entry[kCGWindowOwnerName as String] as? String == "nookshot",
       let bounds = entry[kCGWindowBounds as String] as? [String: Any],
       let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary)
     else { return nil }
@@ -191,7 +231,13 @@ func windows() -> [Shown] {
 }
 
 func overlays() -> [Shown] { windows().filter { $0.layer == 1000 } }
-func previews() -> [Shown] { windows().filter { $0.layer == 25 && $0.frame.height > 60 } }
+/// The cards. Each lies on a window with its shadow, which is larger on every side.
+func previews() -> [Shown] {
+  let all = windows().filter { $0.layer == 25 && $0.frame.height > 60 }
+  return all.filter { one in
+    !all.contains { $0.id != one.id && one.frame.insetBy(dx: 1, dy: 1).contains($0.frame) }
+  }
+}
 
 struct Pixels: Equatable {
   let width: Int
@@ -224,6 +270,20 @@ struct Pixels: Equatable {
       bytes[(row * width * 4)..<((row * width + count) * 4)]
     }
     return Pixels(width: count, height: height, bytes: rows)
+  }
+
+  /// What lies in `area`, in points from the upper left of the display.
+  func part(_ area: CGRect) -> Pixels? {
+    let (left, top) = (Int(area.minX * density), Int(area.minY * density))
+    let (across, down) = (Int(area.width * density), Int(area.height * density))
+    guard left + across <= width, top + down <= height else { return nil }
+    var rows: [UInt8] = []
+    for row in top..<(top + down) {
+      let start: Int = (row * width + left) * 4
+      let end: Int = start + across * 4
+      rows.append(contentsOf: bytes[start..<end])
+    }
+    return Pixels(width: across, height: down, bytes: rows)
   }
 
   private init(width: Int, height: Int, bytes: [UInt8]) {
@@ -652,7 +712,7 @@ func scenario() {
   wait(0.5)
   mouse(.mouseMoved, CGPoint(x: 900, y: 300))
   let clean = reference(nil, named: "screen-expected")
-  let menuBar = 40
+  let menuBar = Int(40 * density)
   let left =
     whole.flatMap { whole in clean.map { whole.difference(to: $0, skippingRows: menuBar) } } ?? 1
   check(
@@ -699,7 +759,8 @@ func scenario() {
   let size = onMain { Stage.shared.window.frame.size }
   check(
     "the window has its size and a shadow around it",
-    (window?.width ?? 0) > Int(size.width) && (window?.width ?? 0) < Int(size.width) + 240
+    (window?.width ?? 0) > Int(size.width * density)
+      && (window?.width ?? 0) < Int((size.width + 240) * density)
       && window?.bytes[3] ?? 255 < 128,
     "\(window?.width ?? 0)x\(window?.height ?? 0) for \(size)")
 
@@ -716,7 +777,8 @@ func scenario() {
   }
   wait(1)
   let menuArea = CGRect(x: 380, y: 280, width: 200, height: 200)
-  let open = reference(menuArea, named: "menu-expected")
+  // The glass of a menu mirrors what is around it, so a picture of the area alone would be another one.
+  let open = reference(nil, named: "menu-expected")?.part(menuArea)
   press(areaKeys.code, areaKeys.flags)
   let opened = waitFor(3) { !overlays().isEmpty }
   check("the shortcut works while a menu is open", opened != nil)
@@ -746,7 +808,8 @@ func scenario() {
 
   card = takeOne()
   let shown = reference(menuArea, named: "drop-expected")
-  let target = CGPoint(x: 910, y: 200)
+  // Below the place where notifications come.
+  let target = CGPoint(x: 910, y: CGDisplayBounds(CGMainDisplayID()).height - 180)
   drag(from: center(card), to: target, steps: 40, release: false)
   // A person lets go when the other program shows that it takes the file.
   var step: CGFloat = 0
@@ -775,7 +838,7 @@ func scenario() {
 
   // Settings open when the application is opened again, and give the keyboard back when they close.
   func settings() -> Shown? { windows().first { $0.layer == 0 && $0.frame.width > 300 } }
-  _ = try? Process.run(URL(filePath: "/usr/bin/open"), arguments: ["/Applications/Nookshot.app"])
+  _ = try? Process.run(URL(filePath: "/usr/bin/open"), arguments: ["/Applications/nookshot.app"])
   check("opening it again shows the settings", waitFor { settings() != nil } != nil)
   wait(1.5)
   _ = reference(nil, named: "settings")

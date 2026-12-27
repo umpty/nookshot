@@ -90,16 +90,15 @@ package final class Films: PreviewOwner {
   }
 
   private func show(_ reel: Reel, on display: CGDirectDisplayID) async {
-    let limit = store.current.previewSize.limits.largest
-    let size = CGSize(width: limit.width * 2, height: limit.height * 2)
+    let size = store.current.previewSize.card
     let id = reel.entry.id
     // Without a picture there is still a preview, because the recording would be out of sight.
     guard
-      let thumbnail = (try? await reel.film.picture(at: reel.choice.range.start, fitting: size))
-        .map({ Bitmap(image: $0, scale: 2) }) ?? (try? Bitmap.blank(size: size))
+      let card = await Self.card(reel.film, at: reel.choice.range.start, size)
+        ?? (try? Bitmap.blank(size: size).asCard(size))
     else { return }
     previews.show(
-      id: id, thumbnail: thumbnail, duration: reel.choice.range.length, on: display, owner: self)
+      id: id, picture: card, duration: reel.choice.range.length, on: display, owner: self)
     if reel.choice.format == .mp4 || reel.choice.range.length <= Self.longestEarlyGif {
       work.start { [weak self] in
         guard let self else { return }
@@ -108,6 +107,12 @@ package final class Films: PreviewOwner {
       }
     }
     warmUp(reel)
+  }
+
+  @concurrent
+  private static func card(_ film: Film, at time: Double, _ size: CGSize) async -> Bitmap? {
+    guard let picture = try? await film.picture(at: time) else { return nil }
+    return try? Bitmap(image: picture, scale: 2).asCard(size)
   }
 
   /// Loads what every window needs, so that the first one opens as fast as the next.

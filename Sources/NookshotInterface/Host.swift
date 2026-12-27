@@ -22,6 +22,12 @@ extension NSTextView {
 }
 
 extension NSWindow {
+  /// The distance of its first button to the edge, which everything else in it keeps too.
+  var buttonMargin: CGFloat {
+    guard let button = standardWindowButton(.closeButton) else { return Theme.Space.large }
+    return button.convert(button.bounds, to: nil).minX.rounded()
+  }
+
   /// Moves a window that is not on the screen to the middle of it.
   func centerWhenHidden() {
     guard !isVisible else { return }

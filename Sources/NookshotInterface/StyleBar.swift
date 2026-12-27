@@ -10,17 +10,20 @@ final class StyleBar: NSView {
 
   private static let zooms: [CGFloat] = [0.5, 1, 2, 4]
 
-  private let swatches = Ink.allCases.map { Swatch(ink: $0) }
-  private let thickness = NSSegmentedControl()
-  private let zoom = NSPopUpButton(frame: .zero, pullsDown: true)
+  private let inks = Ink.allCases.map { Choice(.ink($0)) }
+  private let thicknesses = Thickness.allCases.map { Choice(.thickness($0)) }
+  private let zoom = ZoomButton(frame: .zero, pullsDown: true)
   private let notice = NSTextField(labelWithString: "")
   private let size = NSTextField(labelWithString: "")
-  private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
-  private let crop = NSButton(title: "Crop", target: nil, action: nil)
-  private let styles = NSStackView()
+  private let cancel = ToolButton(nil, "Cancel", key: "Esc", look: .word)
+  private let crop = ToolButton(nil, "Crop", key: "↩", look: .main)
+  private let styles: Row
   private let cropping = NSStackView()
+  private var left: NSLayoutConstraint?
+  private var right: NSLayoutConstraint?
 
   init() {
+    styles = Row([inks, thicknesses], label: "Style")
     super.init(frame: .zero)
     build()
   }
@@ -28,37 +31,32 @@ final class StyleBar: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
-  private func build() {
-    for swatch in swatches {
-      swatch.target = self
-      swatch.action = #selector(inkChosen)
-      styles.addArrangedSubview(swatch)
+  /// The distance of what is seen to both sides of the window, which is that of its buttons.
+  var margin: CGFloat = Theme.Space.large {
+    didSet {
+      left?.constant = margin
+      right?.constant = -margin
+      needsLayout = true
     }
-    thickness.segmentCount = Thickness.allCases.count
-    thickness.trackingMode = .selectOne
-    thickness.target = self
-    thickness.action = #selector(thicknessChosen)
-    thickness.setAccessibilityLabel("Thickness")
-    for (index, value) in Thickness.allCases.enumerated() {
-      thickness.setImage(Self.image(of: value), forSegment: index)
-      thickness.setToolTip("\(value.label)  [ ]", forSegment: index)
-    }
-    styles.addArrangedSubview(thickness)
-    styles.setCustomSpacing(Theme.Space.large, after: swatches[swatches.count - 1])
-    styles.spacing = Theme.Space.small
+  }
 
+  private func build() {
+    for choice in inks + thicknesses {
+      choice.target = self
+      choice.action = #selector(chosen)
+    }
     size.font = Theme.Face.figures
     size.textColor = .secondaryLabelColor
     cancel.target = self
     cancel.action = #selector(cancelCrop)
     crop.target = self
     crop.action = #selector(confirmCrop)
-    crop.bezelColor = .controlAccentColor
     for view in [size, cancel, crop] as [NSView] { cropping.addArrangedSubview(view) }
-    cropping.spacing = Theme.Space.small
+    // The cells of the buttons are larger than what is seen of them.
+    cropping.spacing = Theme.Space.small - (Theme.Size.tool - Theme.Size.toolFace)
+    cropping.setCustomSpacing(Theme.Space.medium, after: size)
 
     zoom.isBordered = false
-    zoom.font = Theme.Face.figures
     zoom.setAccessibilityLabel("Zoom")
     notice.font = Theme.Face.label
     notice.lineBreakMode = .byTruncatingMiddle
@@ -67,10 +65,13 @@ final class StyleBar: NSView {
       addSubview(view)
       view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
     }
+    let left = styles.leadingAnchor.constraint(equalTo: leadingAnchor, constant: margin)
+    let right = zoom.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -margin)
+    self.left = left
+    self.right = right
     NSLayoutConstraint.activate([
-      styles.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.Space.large),
-      cropping.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.Space.large),
-      zoom.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.Space.medium),
+      left, right,
+      cropping.leadingAnchor.constraint(equalTo: styles.leadingAnchor),
       notice.trailingAnchor.constraint(equalTo: zoom.leadingAnchor, constant: -Theme.Space.medium),
       notice.leadingAnchor.constraint(
         greaterThanOrEqualTo: styles.trailingAnchor, constant: Theme.Space.medium),
@@ -87,18 +88,20 @@ final class StyleBar: NSView {
       size.stringValue = "\(Int(area.width)) × \(Int(area.height))"
     }
     let tool = editor.styledTool
-    for swatch in swatches {
-      swatch.isEnabled = tool.hasInk
-      swatch.isChosen = tool.hasInk && swatch.ink == editor.style.ink
+    for choice in inks {
+      choice.isEnabled = tool.hasInk
+      choice.isChosen = tool.hasInk && choice.kind == .ink(editor.style.ink)
     }
-    thickness.isEnabled = tool.hasThickness
-    thickness.selectedSegment = tool.hasThickness ? editor.style.thickness.rawValue - 1 : -1
+    for choice in thicknesses {
+      choice.isEnabled = tool.hasThickness
+      choice.isChosen = tool.hasThickness && choice.kind == .thickness(editor.style.thickness)
+    }
     fillZoomMenu("\(Int((value * 100).rounded()))%")
   }
 
   func say(_ text: String, isProblem: Bool) {
     notice.stringValue = text
-    notice.textColor = isProblem ? .systemRed : .secondaryLabelColor
+    notice.textColor = isProblem ? Theme.Window.problem : .secondaryLabelColor
   }
 
   var noticeText: String { notice.stringValue }
@@ -107,6 +110,8 @@ final class StyleBar: NSView {
     guard zoom.itemTitles.first != title else { return }
     zoom.removeAllItems()
     zoom.addItem(withTitle: title)
+    zoom.invalidateIntrinsicContentSize()
+    zoom.needsDisplay = true
     let fit = NSMenuItem(title: "Fit", action: #selector(zoomChosen), keyEquivalent: "0")
     let steps = Self.zooms.map { value in
       let item = NSMenuItem(
@@ -121,27 +126,11 @@ final class StyleBar: NSView {
     }
   }
 
-  private static func image(of thickness: Thickness) -> NSImage {
-    let side = Theme.Size.swatch
-    let diameter = 3 + 2.5 * CGFloat(thickness.rawValue)
-    let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { bounds in
-      NSColor.black.setFill()
-      NSBezierPath(
-        ovalIn: NSRect(
-          x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2, width: diameter,
-          height: diameter)
-      ).fill()
-      return true
+  @objc private func chosen(_ sender: Choice) {
+    switch sender.kind {
+    case .ink(let ink): chooseInk(ink)
+    case .thickness(let thickness): chooseThickness(thickness)
     }
-    image.isTemplate = true
-    image.accessibilityDescription = thickness.label
-    return image
-  }
-
-  @objc private func inkChosen(_ sender: Swatch) { chooseInk(sender.ink) }
-
-  @objc private func thicknessChosen() {
-    if let value = Thickness(rawValue: thickness.selectedSegment + 1) { chooseThickness(value) }
   }
 
   @objc private func zoomChosen(_ sender: NSMenuItem) {
@@ -153,9 +142,43 @@ final class StyleBar: NSView {
   @objc private func confirmCrop() { endCrop(true) }
 }
 
-/// One colour. It is a radio button for everybody who does not see it.
-final class Swatch: NSButton {
-  let ink: Ink
+/// Says how large the picture is shown. What is seen ends where the button ends, which the one of the system does not.
+final class ZoomButton: NSPopUpButton {
+  private static let arrowScale: CGFloat = 0.8
+  /// From the edge of the square of the arrow to the arrow.
+  private static let arrowInset: CGFloat = 6 * arrowScale
+
+  private var words: Words {
+    Words(itemTitles.first ?? "", Theme.Face.figures, .labelColor)
+  }
+
+  private static var arrowWidth: CGFloat { Theme.Size.icon * arrowScale }
+
+  override var isFlipped: Bool { true }
+  override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+  override var intrinsicContentSize: NSSize {
+    NSSize(
+      width: words.width + Self.arrowWidth - Self.arrowInset, height: Theme.Size.control)
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    words.draw(in: context, bounds, .left)
+    let arrow = CGRect(
+      x: bounds.maxX - Self.arrowWidth + Self.arrowInset, y: 0, width: Self.arrowWidth,
+      height: bounds.height)
+    Icon.unfold.draw(in: context, arrow, color: .labelColor, scale: Self.arrowScale)
+  }
+}
+
+/// One colour or one thickness. It is a radio button for everybody who does not see it.
+final class Choice: NSButton {
+  enum Kind: Equatable {
+    case ink(Ink)
+    case thickness(Thickness)
+  }
+
+  let kind: Kind
   var isChosen = false {
     didSet {
       setAccessibilityValue(isChosen)
@@ -163,39 +186,55 @@ final class Swatch: NSButton {
     }
   }
 
-  init(ink: Ink) {
-    self.ink = ink
-    super.init(frame: .zero)
+  init(_ kind: Kind) {
+    self.kind = kind
+    super.init(frame: CGRect(x: 0, y: 0, width: Theme.Size.control, height: Theme.Size.control))
     title = ""
     isBordered = false
     setButtonType(.momentaryChange)
-    toolTip = "\(ink.label)  \((Ink.allCases.firstIndex(of: ink) ?? 0) + 1)"
+    switch kind {
+    case .ink(let ink):
+      toolTip = "\(ink.label)  \((Ink.allCases.firstIndex(of: ink) ?? 0) + 1)"
+      setAccessibilityLabel(ink.label)
+    case .thickness(let value):
+      toolTip = "\(value.label)  [ ]"
+      setAccessibilityLabel(value.label)
+    }
     setAccessibilityRole(.radioButton)
-    setAccessibilityLabel(ink.label)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
-  override var intrinsicContentSize: NSSize {
-    NSSize(width: Theme.Size.button, height: Theme.Size.button)
+  override var intrinsicContentSize: NSSize { frame.size }
+
+  private func circle(_ diameter: CGFloat) -> CGRect {
+    CGRect(
+      x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2, width: diameter,
+      height: diameter)
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    let side = Theme.Size.swatch
-    let area = NSRect(
-      x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
-    let circle = NSBezierPath(ovalIn: area)
-    (NSColor(cgColor: ink.color) ?? .clear).withAlphaComponent(isEnabled ? 1 : 0.25).setFill()
-    circle.fill()
-    NSColor.tertiaryLabelColor.setStroke()
-    circle.lineWidth = Theme.Size.line
-    circle.stroke()
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    context.setAlpha(isEnabled ? 1 : 0.3)
+    switch kind {
+    case .ink(let ink):
+      let area = circle(Theme.Size.swatch)
+      context.setFillColor(ink.color)
+      context.fillEllipse(in: area)
+      let half = context.pixel / 2
+      context.setStrokeColor(Theme.Window.edge.cgColor)
+      context.setLineWidth(2 * half)
+      context.strokeEllipse(in: area.insetBy(dx: half, dy: half))
+    case .thickness(let value):
+      context.setFillColor(NSColor.labelColor.cgColor)
+      context.fillEllipse(in: circle(2 + 2 * CGFloat(value.rawValue)))
+    }
     guard isChosen else { return }
-    let ring = NSBezierPath(ovalIn: area.insetBy(dx: -3, dy: -3))
-    ring.lineWidth = Theme.Size.focus
-    NSColor.labelColor.setStroke()
-    ring.stroke()
+    // The same ring with the same gap for a colour and for a thickness.
+    context.setStrokeColor(NSColor.labelColor.cgColor)
+    context.setLineWidth(Theme.Line.strong)
+    context.strokeEllipse(in: bounds.insetBy(dx: Theme.Line.strong / 2, dy: Theme.Line.strong / 2))
   }
 
   override var focusRingMaskBounds: NSRect { bounds }

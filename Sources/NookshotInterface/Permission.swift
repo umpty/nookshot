@@ -74,7 +74,7 @@ package final class PermissionModel {
   package var title: String {
     switch state {
     case .missing, .refused, .asked: "Screen Recording is off"
-    case .outdated: "Screen Recording belongs to an earlier version"
+    case .outdated: "Allow Screen Recording again"
     case .allowed: "Screen Recording is on"
     }
   }
@@ -94,25 +94,40 @@ package struct PermissionView: View {
   package init(model: PermissionModel) { self.model = model }
 
   package var body: some View {
-    VStack(spacing: Theme.Space.large) {
-      Image(
-        systemName: model.state == .allowed
-          ? "checkmark.circle.fill" : "rectangle.dashed.badge.record"
-      )
-      .font(.system(size: Theme.Space.wide * 2))
-      .foregroundStyle(
-        model.state == .allowed ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary)
-      )
-      .accessibilityHidden(true)
-      Text(model.title).font(.headline).multilineTextAlignment(.center)
-      Button(model.button) { Task { await model.proceed() } }
-        .controlSize(.large).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-      if model.state == .asked {
-        Button("Open Settings") { model.openSettings() }.buttonStyle(.link)
+    VStack(spacing: Theme.Space.wide) {
+      Image(nsImage: Logo.image(side: Theme.Size.mark)).accessibilityHidden(true)
+      Text(model.title).font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.center)
+      // Side by side, so that the window has one height.
+      HStack(spacing: Theme.Space.small) {
+        if model.state == .asked {
+          Button("Open Settings") { model.openSettings() }
+            .buttonStyle(LargeButtonStyle(isMain: false))
+        }
+        Button(model.button) { Task { await model.proceed() } }
+          .buttonStyle(LargeButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
       }
     }
-    .padding(Theme.Space.wide)
+    .padding(Theme.Space.huge)
     .frame(width: Theme.Size.permissionWidth)
+  }
+}
+
+/// What can be done in a window. The main one has the accent also while another program is in front.
+private struct LargeButtonStyle: ButtonStyle {
+  let isMain: Bool
+  @Environment(\.colorScheme) private var scheme
+
+  func makeBody(configuration: Configuration) -> some View {
+    let isPressed = configuration.isPressed
+    let main = Theme.Accent.main(isPressed ? .pressed : .normal, in: scheme == .dark)
+    let colors =
+      isMain
+      ? (main.fill, main.text)
+      : (isPressed ? Theme.Window.pressed : Theme.Window.hover, .labelColor)
+    configuration.label.font(.system(size: 13, weight: .medium))
+      .foregroundStyle(Color(nsColor: colors.1))
+      .frame(minWidth: Theme.Size.fieldWidth, minHeight: Theme.Size.mainButton)
+      .background(Color(nsColor: colors.0), in: .rect(cornerRadius: Theme.Radius.control))
   }
 }
 
@@ -124,7 +139,7 @@ package final class PermissionWindow {
     window = NSWindow(
       contentViewController: NSHostingController(rootView: PermissionView(model: model)))
     window.styleMask = [.titled, .closable]
-    window.title = "Nookshot"
+    window.title = "nookshot"
     window.isReleasedWhenClosed = false
   }
 

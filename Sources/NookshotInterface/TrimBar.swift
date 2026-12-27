@@ -79,15 +79,15 @@ final class TrimBar: NSView {
 
   // MARK: Places
 
-  /// Where the pictures are. The grips lie outside of what they hold.
-  private var film: CGRect { bounds.insetBy(dx: Theme.Size.grip, dy: 0) }
+  /// Where the times are. The strip is as wide as the picture above it, and at both ends a grip lies on it.
+  private var track: CGRect { bounds.insetBy(dx: Theme.Size.grip, dy: 0) }
 
   private func place(of time: Double) -> CGFloat {
-    film.minX + film.width * CGFloat(range.duration > 0 ? time / range.duration : 0)
+    track.minX + track.width * CGFloat(range.duration > 0 ? time / range.duration : 0)
   }
 
   private func time(at place: CGFloat) -> Double {
-    Double((place - film.minX) / max(1, film.width)) * range.duration
+    Double((place - track.minX) / max(1, track.width)) * range.duration
   }
 
   private func frame(of part: Part) -> CGRect {
@@ -102,76 +102,95 @@ final class TrimBar: NSView {
 
   // MARK: Drawing
 
+  override var isFlipped: Bool { true }
+
   override func draw(_ dirtyRect: NSRect) {
     guard let context = NSGraphicsContext.current?.cgContext else { return }
+    let pixel = context.pixel
+    func aligned(_ value: CGFloat) -> CGFloat { (value / pixel).rounded() * pixel }
+    let (start, end) = (aligned(place(of: range.start)), aligned(place(of: range.end)))
+    let radius = Theme.Radius.control
     context.saveGState()
-    NSBezierPath(roundedRect: film, xRadius: Theme.Radius.small, yRadius: Theme.Radius.small)
-      .addClip()
-    Theme.Canvas.background.setFill()
-    film.fill()
-    drawStrip(context)
-    Theme.Canvas.shade.setFill()
-    let (start, end) = (place(of: range.start), place(of: range.end))
-    CGRect(x: film.minX, y: 0, width: start - film.minX, height: bounds.height).fill(
-      using: .sourceOver)
-    CGRect(x: end, y: 0, width: film.maxX - end, height: bounds.height).fill(using: .sourceOver)
+    context.addPath(
+      CGPath.round(bounds, radius))
+    context.clip()
+    context.setFillColor(Theme.Window.background.cgColor)
+    context.fill(bounds)
+    drawStrip(context, aligned)
+    context.setFillColor(Theme.Window.shade.cgColor)
+    context.fill([
+      CGRect(x: 0, y: 0, width: start, height: bounds.height),
+      CGRect(x: end, y: 0, width: bounds.maxX - end, height: bounds.height),
+    ])
     context.restoreGState()
-    drawFrame(from: start, to: end)
-    drawPosition()
+    drawFrame(context, from: start, to: end)
+    drawPosition(context, between: start, and: end, aligned)
   }
 
-  private func drawStrip(_ context: CGContext) {
+  private func drawStrip(_ context: CGContext, _ aligned: (CGFloat) -> CGFloat) {
     guard !strip.isEmpty else { return }
-    let width = film.width / CGFloat(strip.count)
+    let width = bounds.width / CGFloat(strip.count)
     context.interpolationQuality = .high
     for (index, picture) in strip.enumerated() {
-      let area = CGRect(
-        x: film.minX + CGFloat(index) * width, y: 0, width: width, height: bounds.height)
-      let scale = max(
-        area.width / CGFloat(picture.width), area.height / CGFloat(picture.height))
+      let left = aligned(CGFloat(index) * width)
+      let right = aligned(CGFloat(index + 1) * width)
+      let area = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
+      let scale = max(area.width / CGFloat(picture.width), area.height / CGFloat(picture.height))
       let size = CGSize(
         width: CGFloat(picture.width) * scale, height: CGFloat(picture.height) * scale)
       context.saveGState()
       context.clip(to: area)
+      context.translateBy(x: 0, y: bounds.height)
+      context.scaleBy(x: 1, y: -1)
       context.draw(
         picture,
         in: CGRect(
-          x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width,
+          x: area.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width,
           height: size.height))
       context.restoreGState()
     }
   }
 
-  private func drawFrame(from start: CGFloat, to end: CGFloat) {
+  private func drawFrame(_ context: CGContext, from start: CGFloat, to end: CGFloat) {
     let grip = Theme.Size.grip
-    let outside = CGRect(
-      x: start - grip, y: 0, width: end - start + 2 * grip, height: bounds.height)
-    let frame = NSBezierPath(
-      roundedRect: outside, xRadius: Theme.Radius.small, yRadius: Theme.Radius.small)
-    frame.append(
-      NSBezierPath(
-        rect: CGRect(x: start, y: 0, width: end - start, height: bounds.height).insetBy(
-          dx: 0, dy: Theme.Size.focus)))
-    frame.windingRule = .evenOdd
-    Theme.Canvas.selection.setFill()
-    frame.fill()
-    Theme.Canvas.handle.setFill()
+    let radius = Theme.Radius.control
+    let (fill, text) = Theme.Accent.main(.normal, in: effectiveAppearance.isDark)
+    let line = Theme.Line.strong
+    context.addPath(
+      .round(
+        CGRect(x: start - grip, y: 0, width: end - start + 2 * grip, height: bounds.height), radius)
+    )
+    context.addRect(
+      CGRect(x: start, y: line, width: max(0, end - start), height: bounds.height - 2 * line))
+    context.setFillColor(fill.cgColor)
+    context.fillPath(using: .evenOdd)
+    context.setFillColor(text.cgColor)
     for middle in [start - grip / 2, end + grip / 2] {
       let mark = CGRect(
-        x: middle - Theme.Size.line, y: bounds.midY - Theme.Space.small, width: 2 * Theme.Size.line,
+        x: middle - line / 2, y: bounds.midY - Theme.Space.small, width: line,
         height: 2 * Theme.Space.small)
-      NSBezierPath(roundedRect: mark, xRadius: Theme.Size.line, yRadius: Theme.Size.line).fill()
+      context.addPath(
+        CGPath.round(mark, line / 2))
+      context.fillPath()
     }
   }
 
-  private func drawPosition() {
+  /// Stays between the grips, so that it never lies on one of them.
+  private func drawPosition(
+    _ context: CGContext, between start: CGFloat, and end: CGFloat,
+    _ aligned: (CGFloat) -> CGFloat
+  ) {
+    let width = Theme.Line.strong
+    let edge = context.pixel
+    let least = start + edge
+    let place = min(
+      max(aligned(place(of: position)) - width / 2, least), max(least, end - width - edge))
     let line = CGRect(
-      x: place(of: position) - Theme.Size.line, y: 0, width: 2 * Theme.Size.line,
-      height: bounds.height)
-    Theme.OnPicture.edge.setFill()
-    line.insetBy(dx: -Theme.Size.line, dy: 0).fill(using: .sourceOver)
-    Theme.Canvas.handle.setFill()
-    line.fill()
+      x: place, y: Theme.Line.strong, width: width, height: bounds.height - 2 * Theme.Line.strong)
+    context.setFillColor(Theme.OnPicture.edge.cgColor)
+    context.fill(line.insetBy(dx: -edge, dy: 0))
+    context.setFillColor(Theme.Window.handle.cgColor)
+    context.fill(line)
   }
 
   // MARK: Mouse

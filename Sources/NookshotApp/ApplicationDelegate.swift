@@ -17,6 +17,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
       clipboard: SystemClipboard(pasteboard: .general),
       login: SystemLoginItem(),
       defaults: UserDefaults.standard,
+      // The folder keeps the capital it was made with, so that everything in it is found on every kind of disk.
       support: .applicationSupportDirectory.appending(
         path: "Nookshot", directoryHint: .isDirectory),
       caches: .cachesDirectory.appending(

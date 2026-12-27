@@ -36,29 +36,22 @@ package enum CardAction: Sendable, CaseIterable {
   }
 }
 
-/// Holds the message above the buttons and lets the mouse through.
-private final class Banner: NSView {
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
 /// The small picture in the corner. A click is a button, a drag takes the file out, a swipe to the edge closes it.
 package final class PreviewCard: NSView, NSDraggingSource {
   private static let dragDistance: CGFloat = 4
 
-  private let picture = CALayer()
-  private let scrim = CALayer()
-  private let duration = CATextLayer()
-  private let durationTag = CALayer()
-  private let message = CATextLayer()
-  private let messageBackground = CALayer()
-  private let controls = NSView()
-  private var buttons: [CardButton] = []
+  private let controls = CardControls()
+  private let veil = NSView()
+  private let label = Tag()
+  private var buttons: [CardAction: CardButton] = [:]
   private var pressed: (point: CGPoint, button: CardButton?)?
   private var slide: CGFloat = 0
   private var isSwiping = false
   private let stack: PreviewStack
-  private let thumbnail: Bitmap
+  private let picture: Bitmap
+  private let duration: Tag.Content?
   private let keys: [CardAction: String]
+  package private(set) var isHovered = false
 
   var act: (CardAction) -> Void = { _ in }
   var hovered: (Bool) -> Void = { _ in }
@@ -69,163 +62,143 @@ package final class PreviewCard: NSView, NSDraggingSource {
   var file: () -> URL? = { nil }
   var dropped: (NSDragOperation) -> Void = { _ in }
 
-  /// `keys` are the labels of the shortcuts that work on this card. A recording has a `duration` in seconds.
+  /// `picture` has the size of the card. `keys` are the labels of the shortcuts that work on it. A recording has a
+  /// `duration` in seconds.
   package init(
-    size: CGSize, thumbnail: Bitmap, duration: Double? = nil, stack: PreviewStack,
-    keys: [CardAction: String] = [:]
+    picture: Bitmap, duration: Double? = nil, stack: PreviewStack, keys: [CardAction: String] = [:]
   ) {
     self.stack = stack
     self.keys = keys
-    self.thumbnail = thumbnail
-    super.init(frame: CGRect(origin: .zero, size: size))
+    self.picture = picture
+    self.duration = duration.map { Tag.Content($0.clock, icon: .play) }
+    super.init(frame: CGRect(origin: .zero, size: picture.points))
     wantsLayer = true
-    layer?.cornerRadius = Theme.Radius.card
-    layer?.masksToBounds = true
-    layer?.borderWidth = Theme.Size.line
-    picture.contents = thumbnail.image
-    picture.contentsGravity =
-      thumbnail.points.width < size.width && thumbnail.points.height < size.height
-      ? .center : .resizeAspect
-    picture.contentsScale = thumbnail.scale
-    picture.frame = bounds
-    layer?.addSublayer(picture)
-    if let duration { show(duration: duration) }
     controls.frame = bounds
     controls.wantsLayer = true
-    controls.isHidden = true
-    scrim.frame = bounds
-    scrim.backgroundColor = Theme.OnPicture.shade.cgColor
-    controls.layer?.addSublayer(scrim)
+    controls.alphaValue = 0
+    veil.frame = bounds
+    veil.wantsLayer = true
+    veil.layer?.backgroundColor = Theme.OnPicture.veil.cgColor
+    veil.layer?.cornerRadius = Theme.Radius.card
+    controls.addSubview(veil)
     addSubview(controls)
     addButtons()
-    buildMessage()
+    addSubview(label)
+    say(self.duration)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
-    setAccessibilityLabel(
-      duration.map { "Recording, \($0.clock)" }
-        ?? "Screenshot, \(Int(thumbnail.points.width)) by \(Int(thumbnail.points.height)) points")
+    setAccessibilityLabel(duration.map { "Recording, \($0.clock)" } ?? "Screenshot")
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
-  package override var wantsUpdateLayer: Bool { true }
-  package override func updateLayer() {
-    layer?.backgroundColor = Theme.Card.background.cgColor
-    layer?.borderColor = Theme.Card.border.cgColor
+  package override var isFlipped: Bool { true }
+  package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  package override func accessibilityChildren() -> [Any]? {
+    CardAction.allCases.compactMap { buttons[$0] }
   }
 
-  package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  package override func accessibilityChildren() -> [Any]? { buttons }
+  package override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    draw(in: context, bounds)
+  }
 
-  private func button(_ action: CardAction, _ kind: CardButton.Kind) -> CardButton {
-    let button = CardButton(kind, key: keys[action] ?? action.shortcut.label) { [weak self] in
-      self?.act(action)
-    }
-    buttons.append(button)
+  /// The card without its buttons, as large as `area`.
+  private func draw(in context: CGContext, _ area: CGRect) {
+    context.drawCard(
+      picture.image, in: area, radius: Theme.Radius.card * area.width / bounds.width)
+  }
+
+  // MARK: Buttons
+
+  private func add(
+    _ action: CardAction, _ face: CardButton.Face, isMain: Bool = false, isDangerous: Bool = false
+  ) -> CardButton {
+    let button = CardButton(
+      face, key: keys[action] ?? action.shortcut.label, isMain: isMain, isDangerous: isDangerous
+    ) { [weak self] in self?.act(action) }
+    buttons[action] = button
     controls.addSubview(button)
     return button
   }
 
+  /// Everything keeps the same distance to the edge: two corners at the top and a row of three at the bottom.
   private func addButtons() {
-    let center = [CardAction.copy, .edit, .save].map { button($0, .text($0.label)) }
-    let step = Theme.Size.button + Theme.Space.tiny
-    let height = CGFloat(center.count) * step - Theme.Space.tiny
-    for (index, button) in center.reversed().enumerated() {
-      button.setFrameOrigin(
-        CGPoint(
-          x: ((bounds.width - button.frame.width) / 2).rounded(),
-          y: ((bounds.height - height) / 2).rounded() + CGFloat(index) * step))
+    let space = Theme.Space.small
+    let side = Theme.Size.control
+    let close = add(.close, .icon(.close, label: CardAction.close.label))
+    let delete = add(.delete, .icon(.trash, label: CardAction.delete.label), isDangerous: true)
+    close.setFrameOrigin(CGPoint(x: space, y: space))
+    delete.setFrameOrigin(CGPoint(x: bounds.width - space - side, y: space))
+    let row = [CardAction.copy, .edit, .save].map { action in
+      add(action, .word(action.label), isMain: action == .copy)
     }
-    let top = bounds.height - Theme.Space.small - Theme.Size.icon
-    let close = button(.close, .symbol("xmark", label: CardAction.close.label))
-    let delete = button(.delete, .symbol("trash", label: CardAction.delete.label))
-    close.setFrameOrigin(CGPoint(x: Theme.Space.small, y: top))
-    delete.setFrameOrigin(CGPoint(x: bounds.width - Theme.Space.small - Theme.Size.icon, y: top))
+    let count = CGFloat(row.count)
+    let width = ((bounds.width - (count + 1) * space) / count).rounded(.down)
+    for (index, button) in row.enumerated() {
+      button.frame = CGRect(
+        x: space + CGFloat(index) * (width + space), y: bounds.height - space - side,
+        width: width, height: side)
+    }
   }
 
-  private func show(duration seconds: Double) {
-    let text = "▶︎ \(seconds.clock)"
-    let font = Theme.Face.figures
-    let size = (text as NSString).size(withAttributes: [.font: font])
-    let whole = CGSize(
-      width: size.width.rounded(.up) + 2 * Theme.Space.small,
-      height: size.height.rounded(.up) + Theme.Space.tiny)
-    let tag = durationTag
-    tag.backgroundColor = Theme.OnPicture.tag.cgColor
-    tag.cornerRadius = Theme.Radius.small
-    tag.frame = CGRect(
-      origin: CGPoint(x: bounds.width - whole.width - Theme.Space.small, y: Theme.Space.small),
-      size: whole)
-    duration.string = text
-    duration.font = font
-    duration.fontSize = font.pointSize
-    duration.alignmentMode = .center
-    duration.foregroundColor = Theme.OnPicture.tagText.cgColor
-    duration.contentsScale = 2
-    duration.frame = CGRect(
-      x: 0, y: Theme.Space.tiny / 2, width: whole.width, height: size.height.rounded(.up))
-    tag.addSublayer(duration)
-    layer?.addSublayer(tag)
+  // MARK: Tag
+
+  private func say(_ content: Tag.Content?) {
+    label.content = content
+    guard content != nil else { return }
+    let space = Theme.Space.small
+    let size = label.size(upTo: bounds.width - 2 * space)
+    label.frame = CGRect(origin: tagPlace(size), size: size)
+    label.alphaValue = isTagSeen ? 1 : 0
   }
 
-  private func buildMessage() {
-    let font = Theme.Face.label
-    message.font = font
-    message.fontSize = font.pointSize
-    message.alignmentMode = .center
-    message.truncationMode = .middle
-    message.foregroundColor = Theme.OnPicture.tagText.cgColor
-    message.contentsScale = 2
-    messageBackground.cornerRadius = Theme.Radius.small
-    messageBackground.isHidden = true
-    messageBackground.addSublayer(message)
-    let banner = Banner(frame: bounds)
-    banner.wantsLayer = true
-    banner.layer?.addSublayer(messageBackground)
-    addSubview(banner)
+  /// The duration makes room for the buttons, and a message does not.
+  private var isTagSeen: Bool { !isHovered || label.content != duration }
+
+  /// The lower left, or right above the buttons while they are there.
+  private func tagPlace(_ size: CGSize) -> CGPoint {
+    let space = Theme.Space.small
+    let row = isHovered ? space + Theme.Size.control : 0
+    return CGPoint(x: space, y: bounds.height - space - row - size.height)
+  }
+
+  /// Puts the tag where it belongs now. The duration stays in its place and fades.
+  private func arrangeTag() {
+    label.fade(to: isTagSeen ? 1 : 0, in: Theme.Duration.hover)
+    if label.content != duration || !isHovered {
+      label.move(to: tagPlace(label.frame.size), in: Theme.Duration.hover)
+    }
   }
 
   /// Takes back what the card said.
-  package func clearMessage() {
-    messageBackground.isHidden = true
-    durationTag.isHidden = false
-  }
+  package func clearMessage() { say(duration) }
 
-  /// Says what happened, over the picture.
+  /// Says what happened, in the place of the duration.
   package func show(message text: String, isProblem: Bool) {
-    let height = (text as NSString).size(withAttributes: [.font: Theme.Face.label]).height.rounded(
-      .up)
-    let whole = CGRect(
-      x: Theme.Space.small,
-      y: Theme.Space.small,
-      width: bounds.width - 2 * Theme.Space.small,
-      height: height + Theme.Space.small
-    )
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    messageBackground.backgroundColor =
-      (isProblem ? Theme.OnPicture.danger : Theme.OnPicture.tag).cgColor
-    messageBackground.frame = whole
-    message.frame = CGRect(
-      x: Theme.Space.small, y: Theme.Space.tiny, width: whole.width - 2 * Theme.Space.small,
-      height: height)
-    message.string = text
-    messageBackground.isHidden = false
-    durationTag.isHidden = true
-    CATransaction.commit()
+    say(Tag.Content(text, isProblem: isProblem))
     AccessibilityNotification.Announcement(text).post()
   }
 
   /// What the card says, if anything.
-  package var messageText: String? { messageBackground.isHidden ? nil : message.string as? String }
+  package var messageText: String? {
+    label.content == duration ? nil : label.content?.text
+  }
 
   /// Shows or hides the buttons.
   package func setHovered(_ inside: Bool) {
-    guard controls.isHidden == inside else { return }
-    controls.isHidden = !inside
-    if !inside { for button in buttons { button.isHovered = false } }
+    guard isHovered != inside else { return }
+    isHovered = inside
+    controls.fade(to: inside ? 1 : 0, in: Theme.Duration.hover)
+    arrangeTag()
+    if !inside { for button in buttons.values { button.state = .normal } }
     hovered(inside)
+  }
+
+  /// Draws a button in one of its states.
+  package func show(_ state: CardButton.State, of action: CardAction) {
+    buttons[action]?.state = state
   }
 
   // MARK: Mouse
@@ -245,13 +218,13 @@ package final class PreviewCard: NSView, NSDraggingSource {
   }
 
   private func button(at point: CGPoint) -> CardButton? {
-    controls.isHidden ? nil : buttons.first { $0.frame.contains(point) }
+    isHovered ? buttons.values.first { $0.frame.contains(point) } : nil
   }
 
   package override func mouseMoved(with event: NSEvent) {
     setHovered(true)
     let target = button(at: convert(event.locationInWindow, from: nil))
-    for button in buttons { button.isHovered = button === target }
+    for button in buttons.values { button.state = button === target ? .hovered : .normal }
   }
 
   package override func mouseExited(with event: NSEvent) {
@@ -262,7 +235,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
     setHovered(true)
     let point = convert(event.locationInWindow, from: nil)
     let target = button(at: point)
-    target?.isPressed = true
+    target?.state = .pressed
     pressed = (positionOnScreen(event), target)
   }
 
@@ -275,7 +248,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
       return
     }
     guard max(abs(movement.dx), abs(movement.dy)) >= Self.dragDistance else { return }
-    pressed.button?.isPressed = false
+    pressed.button?.state = .normal
     if stack.leaves(movement) {
       isSwiping = true
       slide(to: movement.dx)
@@ -288,7 +261,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
   package override func mouseUp(with event: NSEvent) {
     let target = pressed?.button
     pressed = nil
-    target?.isPressed = false
+    target?.state = .hovered
     if isSwiping {
       endSlide()
     } else if let target, target === button(at: convert(event.locationInWindow, from: nil)) {
@@ -329,19 +302,21 @@ package final class PreviewCard: NSView, NSDraggingSource {
   private func dragOut(with event: NSEvent) {
     guard let file = file() else { return }
     let item = NSDraggingItem(pasteboardWriter: file as NSURL)
-    let size = thumbnail.points
-    item.setDraggingFrame(
-      CGRect(
-        x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width,
-        height: size.height),
-      contents: dragImage()
-    )
+    let width = Theme.Size.dragWidth
+    let size = CGSize(width: width, height: (width * bounds.height / bounds.width).rounded())
+    let image = NSImage(size: size, flipped: true) { [weak self] area in
+      guard let self, let context = NSGraphicsContext.current?.cgContext else { return false }
+      draw(in: context, area)
+      return true
+    }
+    // The card shrinks around the place where it was taken.
+    let hand = convert(event.locationInWindow, from: nil)
+    let area = CGRect(
+      x: hand.x - size.width * hand.x / bounds.width,
+      y: hand.y - size.height * hand.y / bounds.height, width: size.width, height: size.height)
+    item.setDraggingFrame(area, contents: image)
     beginDraggingSession(with: [item], event: event, source: self)
       .animatesToStartingPositionsOnCancelOrFail = true
-  }
-
-  private func dragImage() -> NSImage {
-    NSImage(cgImage: thumbnail.image, size: thumbnail.points)
   }
 
   package func draggingSession(
@@ -360,5 +335,53 @@ package final class PreviewCard: NSView, NSDraggingSource {
   package func ended(with operation: NSDragOperation) {
     setHovered(false)
     dropped(operation)
+  }
+}
+
+/// Holds the buttons. Its origin is that of the card, which looks for the button below the pointer.
+private final class CardControls: NSView {
+  override var isFlipped: Bool { true }
+}
+
+extension Bitmap {
+  /// The picture as it lies in a card of this application, for a display of double density.
+  package func asCard(_ size: CGSize) throws -> Bitmap {
+    try card(size, scale: 2)
+  }
+}
+
+extension CGContext {
+  /// Draws the shadow of a card. What casts it ends a pixel inside of the card, or it would be seen as a thin dark line
+  /// at the round corners.
+  func castShadow(
+    of card: CGRect, radius: CGFloat, blur: CGFloat, drop: CGFloat, color: CGColor
+  ) {
+    saveGState()
+    // Shadows are measured in pixels, whatever the scale is.
+    setShadow(offset: CGSize(width: 0, height: -drop / pixel), blur: blur / pixel, color: color)
+    addPath(CGPath.round(card.insetBy(dx: pixel, dy: pixel), radius - pixel))
+    setFillColor(gray: 0, alpha: 1)
+    fillPath()
+    restoreGState()
+  }
+
+  /// Draws `picture` with round corners, and in a list with a small `shadow` around it, light in a dark window. The
+  /// origin is the upper left.
+  func drawCard(
+    _ picture: CGImage, in area: CGRect, radius: CGFloat, shadow: NSColor? = nil
+  ) {
+    let edge = CGPath.round(area, radius)
+    if let shadow {
+      castShadow(
+        of: area, radius: radius, blur: Theme.Shadow.inList, drop: 0, color: shadow.cgColor)
+    }
+    saveGState()
+    addPath(edge)
+    clip()
+    translateBy(x: 0, y: area.maxY + area.minY)
+    scaleBy(x: 1, y: -1)
+    interpolationQuality = .high
+    draw(picture, in: area)
+    restoreGState()
   }
 }

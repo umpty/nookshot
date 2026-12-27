@@ -1,6 +1,5 @@
 package import AppKit
 package import NookshotCore
-import NookshotFilm
 
 /// All captures of the history, in a window.
 @MainActor
@@ -10,20 +9,20 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
   private static let cell = NSUserInterfaceItemIdentifier("capture")
 
   package let window: NSWindow
-  private let history: History
   private let grid = CaptureGrid()
   private let layout = NSCollectionViewFlowLayout()
   private let empty = NSTextField(labelWithString: "No captures")
-  private let pictures = NSCache<NSUUID, NSImage>()
+  private let thumbnails: Thumbnails
   package private(set) var entries: [History.Entry] = []
+  private var isClosed = false
 
   package var open: (History.Entry) -> Void = { _ in }
   package var delete: (History.Entry) -> Void = { _ in }
   /// Asks whether the selected captures may be deleted.
   package var confirmDelete: (NSWindow, Int) async -> Bool = NSAlert.confirmDelete
 
-  package init(history: History) {
-    self.history = history
+  package init(thumbnails: Thumbnails) {
+    self.thumbnails = thumbnails
     window = NSWindow(
       contentRect: CGRect(origin: .zero, size: Theme.Size.library),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
@@ -32,10 +31,11 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     window.isReleasedWhenClosed = false
     window.contentMinSize = Theme.Size.libraryLeast
     window.delegate = self
-    let margin = Theme.Space.large
+    let ring = Theme.Size.ringRoom
+    let margin = Theme.Space.large - ring
     layout.itemSize = CaptureItem.size
-    layout.minimumInteritemSpacing = Theme.Space.medium
-    layout.minimumLineSpacing = Theme.Space.large
+    layout.minimumInteritemSpacing = Theme.Space.large - 2 * ring
+    layout.minimumLineSpacing = Theme.Space.wide - 2 * ring
     layout.sectionInset = NSEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
     grid.collectionViewLayout = layout
     grid.register(CaptureItem.self, forItemWithIdentifier: Self.cell)
@@ -77,7 +77,17 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     if window.isVisible { grid.reloadData() }
   }
 
-  package func windowDidBecomeKey(_ notification: Notification) { grid.reloadData() }
+  package func windowDidBecomeKey(_ notification: Notification) {
+    isClosed = false
+    grid.reloadData()
+  }
+
+  /// Nobody sees the pictures any more, and those of a long history take a lot of memory.
+  package func windowWillClose(_ notification: Notification) {
+    isClosed = true
+    grid.reloadData()
+    thumbnails.forget(PreviewSize.small.card)
+  }
 
   private var selected: [History.Entry] {
     grid.selectionIndexPaths.map(\.item).sorted().compactMap {
@@ -85,12 +95,17 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     }
   }
 
-  /// Whether every capture that can be seen has its picture.
+  /// Whether every capture that can be seen has its picture. A damaged one never gets any.
   package var isDrawn: Bool {
-    grid.visibleItems().allSatisfy { ($0 as? CaptureItem)?.picture != nil }
+    let damaged = Set(entries.filter(\.isDamaged).map(\.id))
+    return grid.visibleItems().allSatisfy { item in
+      guard let item = item as? CaptureItem, let id = item.shown else { return false }
+      return item.picture != nil || damaged.contains(id)
+    }
   }
 
   package func select(_ ids: Set<UUID>) {
+    isClosed = false
     grid.reloadData()
     let paths = entries.indices.filter { ids.contains(entries[$0].id) }.map {
       IndexPath(item: $0, section: 0)
@@ -107,7 +122,7 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
   }
 
   package func collectionView(_ view: NSCollectionView, numberOfItemsInSection section: Int) -> Int
-  { entries.count }
+  { isClosed ? 0 : entries.count }
 
   package func collectionView(
     _ view: NSCollectionView, itemForRepresentedObjectAt path: IndexPath
@@ -115,42 +130,16 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     let item = view.makeItem(withIdentifier: Self.cell, for: path)
     guard let item = item as? CaptureItem, entries.indices.contains(path.item) else { return item }
     let entry = entries[path.item]
-    item.show(entry, picture: pictures.object(forKey: entry.id as NSUUID))
-    if item.picture == nil, !entry.isDamaged { Task { await load(entry, into: item) } }
-    return item
-  }
-
-  private func load(_ entry: History.Entry, into item: CaptureItem) async {
-    guard let image = await CaptureThumbnail.image(of: entry, in: history) else { return }
-    pictures.setObject(image, forKey: entry.id as NSUUID)
-    if item.shown == entry.id { item.show(entry, picture: image) }
-  }
-}
-
-/// The small picture of a capture in a list.
-@MainActor
-enum CaptureThumbnail {
-  static func image(of entry: History.Entry, in history: History) async -> NSImage? {
-    let limit = PreviewSize.small.limits.largest
-    let picture: Bitmap?
-    if entry.film == nil {
-      let drawing = (try? await history.drawing(of: entry.id)) ?? Drawing()
-      picture = try? await small(history.pictureFile(of: entry.id), drawing, fitting: limit)
-    } else {
-      let size = CGSize(width: limit.width * 2, height: limit.height * 2)
-      let film = try? await Film(history.filmFile(of: entry.id))
-      picture = (try? await film?.picture(at: 0, fitting: size)).map { Bitmap(image: $0, scale: 2) }
+    let size = PreviewSize.small.card
+    item.show(entry, picture: thumbnails.known(entry, size))
+    if item.picture == nil, !entry.isDamaged {
+      Task {
+        let picture = await thumbnails.picture(of: entry, size)
+        if isClosed { return thumbnails.forget(size) }
+        if item.shown == entry.id { item.show(entry, picture: picture) }
+      }
     }
-    return picture.map { NSImage(cgImage: $0.image, size: $0.points) }
-  }
-
-  @concurrent
-  private static func small(_ file: URL, _ drawing: Drawing, fitting size: CGSize) async throws
-    -> Bitmap
-  {
-    let picture = try Bitmap.decoded(Data(contentsOf: file))
-    return try (drawing.isEmpty ? picture : picture.drawn(drawing)).thumbnail(
-      fitting: size, scale: 2)
+    return item
   }
 }
 
@@ -185,52 +174,80 @@ private final class CaptureGrid: NSCollectionView {
 /// One capture in the list, with when it was taken and what it is.
 final class CaptureItem: NSCollectionViewItem {
   static let size = CGSize(
-    width: PreviewSize.small.limits.largest.width,
-    height: PreviewSize.small.limits.smallest.height + Theme.Size.bar)
+    width: PreviewSize.small.card.width + 2 * Theme.Size.ringRoom,
+    height: PreviewSize.small.card.height + Theme.Space.small + 2 * Theme.Space.large
+      + 2 * Theme.Size.ringRoom)
 
-  private let thumbnail = NSImageView()
-  private let label = NSTextField(labelWithString: "")
+  private let cell = CaptureCell(frame: CGRect(origin: .zero, size: CaptureItem.size))
   private(set) var shown: UUID?
-  private(set) var picture: NSImage?
+  var picture: CGImage? { cell.picture }
 
-  override func loadView() {
-    let view = NSView(frame: CGRect(origin: .zero, size: Self.size))
-    view.wantsLayer = true
-    view.layer?.cornerRadius = Theme.Radius.small
-    thumbnail.frame = CGRect(
-      x: 0, y: Theme.Size.bar, width: Self.size.width, height: Self.size.height - Theme.Size.bar)
-    thumbnail.imageScaling = .scaleProportionallyDown
-    label.frame = CGRect(
-      x: Theme.Space.tiny, y: 0, width: Self.size.width - 2 * Theme.Space.tiny,
-      height: Theme.Size.bar - Theme.Space.tiny)
-    label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-    label.alignment = .center
-    label.maximumNumberOfLines = 2
-    label.lineBreakMode = .byTruncatingTail
-    view.addSubview(thumbnail)
-    view.addSubview(label)
-    self.view = view
+  override func loadView() { view = cell }
+
+  override var isSelected: Bool { didSet { cell.isChosen = isSelected } }
+
+  override func prepareForReuse() {
+    super.prepareForReuse()
+    shown = nil
+    cell.clear()
   }
 
-  override var isSelected: Bool {
-    didSet {
-      view.effectiveAppearance.performAsCurrentDrawingAppearance {
-        view.layer?.backgroundColor =
-          isSelected ? NSColor.tertiarySystemFill.cgColor : nil
-      }
-    }
-  }
-
-  func show(_ entry: History.Entry, picture: NSImage?) {
+  func show(_ entry: History.Entry, picture: CGImage?) {
     shown = entry.id
+    cell.show(entry, picture)
+  }
+}
+
+private final class CaptureCell: NSView {
+  private var entry: History.Entry?
+  private(set) var picture: CGImage?
+  var isChosen = false { didSet { needsDisplay = true } }
+
+  override var isFlipped: Bool { true }
+
+  func clear() {
+    entry = nil
+    picture = nil
+    needsDisplay = true
+  }
+
+  func show(_ entry: History.Entry, _ picture: CGImage?) {
+    self.entry = entry
     self.picture = picture
-    label.stringValue = entry.title
-    thumbnail.image =
-      entry.isDamaged
-      ? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
-      : picture
-    view.setAccessibilityElement(true)
-    view.setAccessibilityRole(.button)
-    view.setAccessibilityLabel(entry.title)
+    needsDisplay = true
+    setAccessibilityElement(true)
+    setAccessibilityRole(.button)
+    setAccessibilityLabel("\(entry.kind), \(entry.time)")
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current?.cgContext, let entry else { return }
+    let ring = Theme.Size.ringRoom
+    let area = CGRect(origin: CGPoint(x: ring, y: ring), size: PreviewSize.small.card)
+    let radius = Theme.Radius.card
+    if let picture {
+      context.drawCard(
+        picture, in: area, radius: radius, shadow: isChosen ? nil : Theme.Window.cardShadow)
+    } else {
+      context.addPath(
+        CGPath.round(area, radius))
+      context.setFillColor(Theme.Window.hover.cgColor)
+      context.fillPath()
+      if entry.isDamaged { Icon.warning.draw(in: context, area, color: .secondaryLabelColor) }
+    }
+    if isChosen {
+      let line = Theme.Line.chosen
+      let out = ring - line / 2
+      context.addPath(CGPath.round(area.insetBy(dx: -out, dy: -out), radius + out))
+      context.setStrokeColor(Theme.Accent.fill.cgColor)
+      context.setLineWidth(line)
+      context.strokePath()
+    }
+    let line = Theme.Space.large
+    let first = CGRect(
+      x: area.minX, y: area.maxY + Theme.Space.small, width: area.width, height: line)
+    Words(entry.time, Theme.Face.figures, .labelColor).draw(in: context, first, .left)
+    Words(entry.kind, Theme.Face.label, .secondaryLabelColor, width: area.width).draw(
+      in: context, first.offsetBy(dx: 0, dy: line), .left)
   }
 }

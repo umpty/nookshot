@@ -2,8 +2,9 @@ import AppKit
 import CoreGraphics
 import Foundation
 import NookshotCore
-import NookshotInterface
 import Testing
+
+@testable import NookshotInterface
 
 @MainActor
 private func key(
@@ -240,8 +241,10 @@ private let sampleMarks: [Mark] = [
 
   @Test func windowKeepsItsSizeWhateverTheScreen() throws {
     let table = try Table(size: CGSize(width: 1300, height: 800))
-    let wanted: CGFloat = 872
+    // The picture, the distance of the buttons of the window above and below it, and the bar.
+    let wanted = 800 + 2 * table.editor.window.buttonMargin + 40
     #expect(table.editor.window.contentLayoutRect.height == wanted)
+    #expect(table.editor.window.contentLayoutRect.width == 1300 + wanted - 840)
     #expect(table.canvas.zoom == 1)
     let huge = try Table(size: CGSize(width: 5000, height: 3000))
     #expect(huge.editor.window.contentLayoutRect.width == 1400)

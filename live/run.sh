@@ -17,33 +17,38 @@ sw_vers
 
 mount=$(mktemp -d)
 hdiutil attach -quiet -nobrowse -mountpoint "$mount" "$image"
-cp -R "$mount/Nookshot.app" /Applications/
+cp -R "$mount/nookshot.app" /Applications/
 hdiutil detach -quiet "$mount"
-codesign --verify --strict /Applications/Nookshot.app
-lipo -archs /Applications/Nookshot.app/Contents/MacOS/nookshot
-du -sh /Applications/Nookshot.app
+codesign --verify --strict /Applications/nookshot.app
+lipo -archs /Applications/nookshot.app/Contents/MacOS/nookshot
+du -sh /Applications/nookshot.app
 
 shortcuts='{"area":{"character":"e","keyCode":14,"modifiers":8},"window":{"character":"5","keyCode":23,"modifiers":9},"screen":{"character":"3","keyCode":20,"modifiers":9},"repeatArea":{"character":"2","keyCode":19,"modifiers":9}}'
 defaults write "$id" shortcuts -data "$(printf %s "$shortcuts" | xxd -p | tr -d '\n')"
 
 # Without the permission it has to say so instead of taking anything.
-open /Applications/Nookshot.app
+open /Applications/nookshot.app
 sleep 5
 screencapture -x "$out/first-start.png"
 pkill -x nookshot
 sleep 1
 
-requirement=$(codesign -d -r- /Applications/Nookshot.app 2> /dev/null | sed -n 's/^.*designated => //p')
+requirement=$(codesign -d -r- /Applications/nookshot.app 2> /dev/null | sed -n 's/^.*designated => //p')
 csreq -r="$requirement" -b "$out/requirement"
 sudo sqlite3 "$permissions" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier, flags) values ('kTCCServiceScreenCapture', '$id', 0, 2, 4, 1, X'$(xxd -p "$out/requirement" | tr -d '\n')', 'UNUSED', 0)"
 rm "$out/requirement"
 sudo killall tccd || true
 sleep 1
 
-swiftc -swift-version 5 -suppress-warnings live/main.swift live/recording.swift -o "$RUNNER_TEMP/driver"
+# The compiler of an older system may refuse what a newer one takes, so one build serves all of them.
+if [ -f dist/driver ]; then
+  install -m 755 dist/driver "$RUNNER_TEMP/driver"
+else
+  live/build.sh "$RUNNER_TEMP/driver"
+fi
 
 # The first picture makes the system ask once more, over everything else. A person clicks Allow.
-open /Applications/Nookshot.app
+open /Applications/nookshot.app
 sleep 3
 swift -e 'import CoreGraphics
 import Foundation
@@ -80,7 +85,11 @@ PYTHON
 killall replayd cfprefsd || true
 sleep 1
 
-open /Applications/Nookshot.app
+# A tidy desktop, whatever was open before.
+osascript -e 'tell application "Finder" to close every window' \
+  -e 'tell application "System Events" to set visible of (every process whose visible is true and name is not "Finder") to false' || true
+
+open /Applications/nookshot.app
 sleep 4
 status=0
 "$RUNNER_TEMP/driver" "$out" | tee "$out/result.txt" || status=$?

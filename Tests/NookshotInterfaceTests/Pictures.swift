@@ -8,14 +8,15 @@ import Testing
 /// Made pictures, and views drawn into files without a screen.
 @MainActor
 enum Pictures {
-  static func canvas(_ size: CGSize, scale: CGFloat) throws -> CGContext {
+  static func canvas(_ size: CGSize, scale: CGFloat, opaque: Bool = false) throws -> CGContext {
     let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
     // SAFETY: the context allocates its own buffer.
     let context = try #require(
       unsafe CGContext(
         data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
         bitsPerComponent: 8, bytesPerRow: 0,
-        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        space: space,
+        bitmapInfo: (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue))
     context.scaleBy(x: scale, y: scale)
     return context
   }
@@ -56,7 +57,8 @@ enum Pictures {
   /// Draws `view` with its layers as it would look on a display. Writes it to the directory in `NOOKSHOT_PICTURES`, if any.
   @discardableResult
   static func draw(
-    _ view: NSView, named name: String, appearance: NSAppearance.Name = .aqua, padding: CGFloat = 0
+    _ view: NSView, named name: String, appearance: NSAppearance.Name = .aqua, padding: CGFloat = 0,
+    scale: CGFloat = 2
   ) throws
     -> Bitmap
   {
@@ -73,7 +75,6 @@ enum Pictures {
     // SwiftUI and hidden layers follow in the next turn of the run loop.
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     view.displayIfNeeded()
-    let scale: CGFloat = 2
     let size = CGSize(
       width: view.frame.width + 2 * padding, height: view.frame.height + 2 * padding)
     let context = try canvas(size, scale: scale)
@@ -95,6 +96,39 @@ enum Pictures {
       try result.encoded(as: .png).write(to: URL(filePath: folder).appending(path: "\(name).png"))
     }
     return result
+  }
+
+  /// `view` as a display of `scale` shows it, with nothing behind it.
+  static func render(_ view: NSView, scale: CGFloat, appearance: NSAppearance.Name = .aqua) throws
+    -> CGImage
+  {
+    if view.host == nil {
+      if view.frame.isEmpty { view.setFrameSize(view.fittingSize) }
+      let window = NSWindow(
+        contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+      window.isReleasedWhenClosed = false
+      window.contentView = NSView(frame: NSRect(origin: .zero, size: view.frame.size))
+      window.contentView?.addSubview(view)
+      view.setFrameOrigin(.zero)
+    }
+    let window = try #require(view.host)
+    window.appearance = NSAppearance(named: appearance)
+    window.contentView?.layoutSubtreeIfNeeded()
+    // SwiftUI and hidden layers follow in the next turn of the run loop.
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    let size = view.bounds.size
+    let representation = try #require(
+      // SAFETY: without planes the representation allocates its own.
+      unsafe NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
+        pixelsHigh: Int(size.height * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+        isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+        .retagging(with: .sRGB))
+    representation.size = size
+    window.effectiveAppearance.performAsCurrentDrawingAppearance {
+      view.cacheDisplay(in: view.bounds, to: representation)
+    }
+    return try #require(representation.cgImage)
   }
 
   /// Draws the content of a window that is never shown, as it would look on a display.
