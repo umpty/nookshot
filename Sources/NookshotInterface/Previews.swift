@@ -1,6 +1,15 @@
 package import AppKit
 package import NookshotCore
 
+/// Holds the capture behind a preview.
+@MainActor
+package protocol PreviewOwner: AnyObject {
+  func act(_ action: CardAction, on id: UUID)
+  /// The file to drag out, if it is ready.
+  func file(of id: UUID) -> URL?
+  func previewClosed(_ id: UUID)
+}
+
 /// The previews on the screen and what happens to them.
 @MainActor
 package final class Previews {
@@ -10,10 +19,15 @@ package final class Previews {
     package let card: PreviewCard
     let panel: NSPanel
     let display: CGDirectDisplayID
+    fileprivate weak var owner: (any PreviewOwner)?
     var isLeaving = false
 
-    init(id: UUID, card: PreviewCard, panel: NSPanel, display: CGDirectDisplayID) {
+    init(
+      id: UUID, card: PreviewCard, panel: NSPanel, display: CGDirectDisplayID,
+      owner: any PreviewOwner
+    ) {
       self.id = id
+      self.owner = owner
       self.card = card
       self.panel = panel
       self.display = display
@@ -26,9 +40,6 @@ package final class Previews {
   private let place: (NSPanel) -> Void
   private var hoverKeys: [HotKeyRegistration] = []
 
-  package var act: (UUID, CardAction) -> Void = { _, _ in }
-  package var file: (UUID) -> URL? = { _ in nil }
-  package var closed: (UUID) -> Void = { _ in }
   package var changed: () -> Void = {}
   /// The usable part of a display in the coordinates of AppKit.
   package var usableArea: (CGDirectDisplayID) -> CGRect = {
@@ -45,26 +56,30 @@ package final class Previews {
     self.place = place
   }
 
-  package func show(id: UUID, thumbnail: Bitmap, on display: CGDirectDisplayID) {
+  package func show(
+    id: UUID, thumbnail: Bitmap, duration: Double? = nil, on display: CGDirectDisplayID,
+    owner: any PreviewOwner
+  ) {
     let preferences = preferences()
     let stack = PreviewStack(side: preferences.previewSide)
     let size = preferences.previewSize.card(for: thumbnail.points)
     let card = PreviewCard(
-      size: size, thumbnail: thumbnail, stack: stack, keys: keys().mapValues(\.label))
+      size: size, thumbnail: thumbnail, duration: duration, stack: stack,
+      keys: keys().mapValues(\.label))
     let panel = QuietPanel(
       frame: CGRect(origin: .zero, size: size), level: Theme.Layer.preview, takesKeys: false)
     panel.contentView = card
     panel.hasShadow = true
-    panel.title = "Screenshot"
-    let entry = Entry(id: id, card: card, panel: panel, display: display)
-    card.act = { [weak self] in self?.act(id, $0) }
-    card.file = { [weak self] in self?.file(id) }
+    panel.title = duration == nil ? "Screenshot" : "Recording"
+    let entry = Entry(id: id, card: card, panel: panel, display: display, owner: owner)
+    card.act = { [weak self] in self?.act($0, on: id) }
+    card.file = { [weak entry] in entry?.owner?.file(of: id) }
     card.hovered = { [weak self] in self?.setKeys(for: $0 ? id : nil) }
     card.moved = { [weak self] in self?.slide(entry, by: $0) }
     card.released = { [weak self] in $0 ? self?.close(id) : self?.arrange(animated: true) }
     card.dropped = { [weak self] operation in
       if operation.contains(.delete) {
-        self?.act(id, .delete)
+        self?.act(.delete, on: id)
       } else if !operation.isEmpty {
         self?.close(id)
       }
@@ -74,6 +89,12 @@ package final class Previews {
     place(panel)
     changed()
   }
+
+  private func act(_ action: CardAction, on id: UUID) {
+    entries.first { $0.id == id }?.owner?.act(action, on: id)
+  }
+
+  package func clearMessage(on id: UUID) { entries.first { $0.id == id }?.card.clearMessage() }
 
   package func say(_ text: String, on id: UUID, isProblem: Bool = false) {
     entries.first { $0.id == id }?.card.show(message: text, isProblem: isProblem)
@@ -99,7 +120,7 @@ package final class Previews {
       entry.panel.close()
     }
     arrange(animated: true)
-    closed(id)
+    entry.owner?.previewClosed(id)
     changed()
   }
 
@@ -172,7 +193,7 @@ package final class Previews {
     hoverKeys = []
     guard let id else { return }
     for (action, shortcut) in keys() {
-      let result = hotKeys.register(shortcut) { [weak self] in self?.act(id, action) }
+      let result = hotKeys.register(shortcut) { [weak self] in self?.act(action, on: id) }
       if case .success(let registration) = result { hoverKeys.append(registration) }
     }
   }

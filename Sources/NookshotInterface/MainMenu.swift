@@ -28,12 +28,14 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   package func menuNeedsUpdate(_ menu: NSMenu) { if menu === self.menu { build() } }
 
   package func setRecent(_ entries: [History.Entry]) {
-    self.entries = Array(entries.prefix(Self.recentCount))
+    let complete = entries.filter { $0.film == nil || $0.film?.duration != nil }
+    self.entries = Array(complete.prefix(Self.recentCount))
   }
 
   private func build() {
     menu.removeAllItems()
     for action in Action.allCases {
+      if action == .record { menu.addItem(.separator()) }
       let item = item(action.label, #selector(takeItem))
       item.representedObject = action.rawValue
       if let shortcut = store.current.shortcuts[action], let character = shortcut.character {
@@ -50,7 +52,8 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     for entry in entries {
       let time = entry.date.formatted(date: .abbreviated, time: .shortened)
       let item = item(
-        [entry.application, time].compactMap(\.self).joined(separator: "  "), #selector(reopenItem))
+        [entry.application, time, entry.film?.duration?.clock].compactMap(\.self)
+          .joined(separator: "  "), #selector(reopenItem))
       item.representedObject = entry.id
       recent.addItem(item)
     }
@@ -119,6 +122,17 @@ package enum StatusIcon {
   private static let side: CGFloat = 18
   /// The square of the logo that holds the face.
   private static let face = NSRect(x: 112, y: 116, width: 288, height: 288)
+
+  /// The red dot while a recording goes on.
+  package static func recordingIcon() -> NSImage {
+    let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { bounds in
+      Theme.OnPicture.record.setFill()
+      NSBezierPath(ovalIn: bounds.insetBy(dx: side / 4, dy: side / 4)).fill()
+      return true
+    }
+    image.accessibilityDescription = "Stop recording"
+    return image
+  }
 
   package static func menuBarIcon() -> NSImage {
     let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { bounds in

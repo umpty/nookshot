@@ -32,6 +32,7 @@ package struct Preferences: Sendable, Equatable {
   package var windowShadow = true
   package var sound = false
   package var historyLimit = 50
+  package var film = FilmOptions()
   /// What the editor starts with.
   package var tool = Tool.arrow
   package var styles: [Tool: Style] = [:]
@@ -61,6 +62,7 @@ extension PreferencesStorage {
 package final class PreferencesStore {
   private enum Key {
     static let shortcuts = "shortcuts"
+    static let actions = "actions"
     static let afterCapture = "afterCapture"
     static let previewSide = "previewSide"
     static let previewSize = "previewSize"
@@ -72,6 +74,7 @@ package final class PreferencesStore {
     static let windowShadow = "windowShadow"
     static let sound = "sound"
     static let historyLimit = "historyLimit"
+    static let film = "film"
     static let tool = "tool"
     static let styles = "styles"
     static let lastArea = "lastArea"
@@ -119,6 +122,14 @@ package final class PreferencesStore {
       let shortcuts = try? JSONDecoder().decode([Action: Shortcut].self, from: data)
     {
       result.shortcuts = shortcuts
+      // An action that came with an update has its usual shortcut, unless that is in use.
+      let known =
+        defaults.object(forKey: Key.actions) as? [String]
+        ?? [Action.area, .window, .screen, .repeatArea].map(\.rawValue)
+      for (action, shortcut) in [Action: Shortcut].standard
+      where !known.contains(action.rawValue) && !shortcuts.values.contains(shortcut) {
+        result.shortcuts[action] = shortcut
+      }
     }
     if let value = defaults.object(forKey: Key.afterCapture) as? Int {
       result.afterCapture = AfterCapture(rawValue: value).intersection([.preview, .copy, .save])
@@ -141,6 +152,11 @@ package final class PreferencesStore {
     if let value = defaults.object(forKey: Key.historyLimit) as? Int, 0...10_000 ~= value {
       result.historyLimit = value
     }
+    if let data = defaults.data(Key.film),
+      let film = try? JSONDecoder().decode(FilmOptions.self, from: data)
+    {
+      result.film = film
+    }
     result.tool = choice(Key.tool, result.tool)
     if let data = defaults.data(Key.styles),
       let styles = try? JSONDecoder().decode([Tool: Style].self, from: data)
@@ -152,6 +168,7 @@ package final class PreferencesStore {
 
   private func write(_ value: Preferences) {
     defaults.set(try? JSONEncoder().encode(value.shortcuts), forKey: Key.shortcuts)
+    defaults.set(Action.allCases.map(\.rawValue), forKey: Key.actions)
     defaults.set(value.afterCapture.rawValue, forKey: Key.afterCapture)
     defaults.set(value.previewSide.rawValue, forKey: Key.previewSide)
     defaults.set(value.previewSize.rawValue, forKey: Key.previewSize)
@@ -163,6 +180,7 @@ package final class PreferencesStore {
     defaults.set(value.windowShadow, forKey: Key.windowShadow)
     defaults.set(value.sound, forKey: Key.sound)
     defaults.set(value.historyLimit, forKey: Key.historyLimit)
+    defaults.set(try? JSONEncoder().encode(value.film), forKey: Key.film)
     defaults.set(value.tool.rawValue, forKey: Key.tool)
     defaults.set(try? JSONEncoder().encode(value.styles), forKey: Key.styles)
   }

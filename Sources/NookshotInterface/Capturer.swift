@@ -58,6 +58,7 @@ package final class Capturer {
     case .window: try await choose(.window, application: application)
     case .screen: try await shootScreen(application: application)
     case .repeatArea: try await repeatArea(application: application)
+    case .record, .recordScreen: nil
     }
   }
 
@@ -65,7 +66,7 @@ package final class Capturer {
     let windows = screen.windows()
     let pictures = try await screen.pictures(of: screen.displays.map(\.id))
     switch await overlay.choose(mode, on: pictures, windows: windows, pointer: screen.pointer) {
-    case .cancelled: return nil
+    case .cancelled, .display: return nil
     case .area(let area):
       guard let source = pictures.first(where: { $0.display.id == area.display }) else {
         return nil

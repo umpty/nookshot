@@ -12,6 +12,11 @@ package struct NamePattern: Sendable, Equatable {
     self.text = text
   }
 
+  /// The same pattern for a recording, which is not a screenshot.
+  package var forRecordings: NamePattern {
+    NamePattern(text.replacing("Screenshot", with: "Recording"))
+  }
+
   package struct Facts: Sendable {
     package let date: Date
     package let application: String?

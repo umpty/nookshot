@@ -14,6 +14,11 @@ package final class SystemClipboard: Clipboard {
     pasteboard.clearContents()
     return pasteboard.setData(png, forType: .png)
   }
+
+  package func write(file: URL) -> Bool {
+    pasteboard.clearContents()
+    return pasteboard.writeObjects([file as NSURL])
+  }
 }
 
 @MainActor

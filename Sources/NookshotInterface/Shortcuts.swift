@@ -101,6 +101,8 @@ extension Action {
     case .window: "Window"
     case .screen: "Screen"
     case .repeatArea: "Repeat Area"
+    case .record: "Record"
+    case .recordScreen: "Record Screen"
     }
   }
 }

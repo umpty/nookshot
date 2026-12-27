@@ -3,7 +3,7 @@ package import NookshotCore
 
 /// The captures that are on the screen as a preview or in an editor, and what is done with them.
 @MainActor
-package final class Captures {
+package final class Captures: PreviewOwner {
   /// A capture with its marks, and the bytes that are made ahead of time.
   @MainActor
   private final class Job {
@@ -57,9 +57,6 @@ package final class Captures {
     self.previews = previews
     self.files = files
     self.present = present
-    previews.act = { [weak self] id, action in self?.act(action, on: id) }
-    previews.file = { [weak self] in self?.jobs[$0]?.readyFile }
-    previews.closed = { [weak self] in self?.jobs[$0] = nil }
   }
 
   /// Does with a new capture what the preferences say.
@@ -107,7 +104,7 @@ package final class Captures {
     guard let display else { return }
     let thumbnail = try await Self.thumbnail(
       capture.picture, drawing, fitting: preferences.previewSize.limits.largest)
-    previews.show(id: capture.id, thumbnail: thumbnail, on: display)
+    previews.show(id: capture.id, thumbnail: thumbnail, on: display, owner: self)
     warmUp()
   }
 
@@ -141,7 +138,11 @@ package final class Captures {
 
   // MARK: Previews
 
-  private func act(_ action: CardAction, on id: UUID) {
+  package func file(of id: UUID) -> URL? { jobs[id]?.readyFile }
+
+  package func previewClosed(_ id: UUID) { jobs[id] = nil }
+
+  package func act(_ action: CardAction, on id: UUID) {
     switch action {
     case .copy: Task { await copy(id, closes: true) }
     case .edit: edit(id)

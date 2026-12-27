@@ -39,6 +39,8 @@ package final class Overlay {
   private var views: [OverlayView] = []
   private var selector: TargetSelector?
   private var answer: CheckedContinuation<TargetSelector.Outcome, Never>?
+  private var film: FilmOptions?
+  private var filmChanged: (FilmOptions) -> Void = { _ in }
   private let place: (NSPanel) -> Void
 
   /// `place` puts a finished panel on the screen.
@@ -50,18 +52,24 @@ package final class Overlay {
   /// The views of the displays while the user chooses.
   package var openViews: [OverlayView] { views }
 
+  /// With `film` it is for a recording: a click beside all windows takes the display, and how it is recorded can be
+  /// changed on the way.
   package func choose(
     _ mode: TargetSelector.Mode, on pictures: [DisplayPicture], windows: [WindowInfo],
-    pointer: CGPoint
+    pointer: CGPoint, film: FilmOptions? = nil,
+    filmChanged: @escaping (FilmOptions) -> Void = { _ in }
   ) async
     -> TargetSelector.Outcome
   {
     guard
       answer == nil,
       let selector = TargetSelector(
-        mode: mode, displays: pictures.map(\.display), windows: windows, pointer: pointer)
+        mode: mode, displays: pictures.map(\.display), windows: windows, pointer: pointer,
+        takesDisplays: film != nil)
     else { return .cancelled }
     self.selector = selector
+    self.film = film
+    self.filmChanged = filmChanged
     for picture in pictures {
       open(picture, isUnderPointer: picture.display.id == selector.display.id)
     }
@@ -76,6 +84,15 @@ package final class Overlay {
     for view in views { view.show(selector) }
   }
 
+  /// Changes how the recording will be made.
+  package func change(_ choice: FilmChoice) {
+    guard var film else { return }
+    film.toggle(choice)
+    self.film = film
+    filmChanged(film)
+    for view in views { view.show(film) }
+  }
+
   private func open(_ picture: DisplayPicture, isUnderPointer: Bool) {
     let view = OverlayView(display: picture.display, picture: picture.picture)
     let panel = QuietPanel(
@@ -85,6 +102,8 @@ package final class Overlay {
     panel.acceptsMouseMovedEvents = true
     panel.initialFirstResponder = view
     view.input = { [weak self] in self?.handle($0) }
+    view.choose = { [weak self] in self?.change($0) }
+    if let film { view.show(film) }
     if let selector { view.show(selector) }
     views.append(view)
     panels.append(panel)
@@ -100,6 +119,7 @@ package final class Overlay {
     panels = []
     views = []
     selector = nil
+    film = nil
     answer?.resume(returning: outcome)
     answer = nil
   }

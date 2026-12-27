@@ -32,6 +32,8 @@ final class MemoryStorage: PreferencesStorage {
     $0.windowShadow = false
     $0.sound = true
     $0.historyLimit = 10
+    $0.film.format = .gif
+    $0.film.microphone = true
   }
   store.update { _ in }
   #expect(seen == 1)

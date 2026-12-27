@@ -1,0 +1,375 @@
+package import AVFoundation
+package import AppKit
+package import NookshotCore
+import NookshotFilm
+
+/// A recording with the choice of what is kept of it, in a window of its own.
+@MainActor
+package final class FilmWindow: NSObject, NSWindowDelegate {
+  /// What happens with the recording outside the window.
+  struct Actions {
+    var copy: () async -> Bool
+    /// Says what went wrong, if anything.
+    var save: () async -> String?
+    var file: () async -> URL?
+    /// Called after every change, so that nothing is lost.
+    var keep: (FilmRange) -> Void
+    var choose: (FilmOptions) -> Void
+    /// Called with whether the recording was copied, saved or dragged out.
+    var closed: (Bool) -> Void
+  }
+
+  private static let stripCount = 16
+  private static let ticksPerSecond: CMTimeScale = 30
+  private static let frame = 1.0 / 30
+
+  package let window: NSWindow
+  package let player: AVPlayer
+  private let reel: Reel
+  private let actions: Actions
+  private let screen: FilmScreen
+  private let bar: TrimBar
+  private let controls: FilmControls
+  private let tools = ToolBar("film", tools: [])
+  private var options: FilmOptions
+  private var position: Double
+  private var observer: Any?
+  private var isDelivered = false
+  private var isBusy = false
+  private var noticeTask: Task<Void, Never>?
+
+  init(title: String, reel: Reel, options: FilmOptions, room: CGSize, actions: Actions) {
+    self.reel = reel
+    self.options = options
+    self.actions = actions
+    position = reel.range.start
+    player = AVPlayer(playerItem: AVPlayerItem(asset: reel.film.asset))
+    player.actionAtItemEnd = .pause
+    screen = FilmScreen(player: player)
+    bar = TrimBar(range: reel.range)
+    controls = FilmControls(bar: bar)
+    let wanted = Self.size(for: reel.film.size, room: room)
+    window = FreeWindow(
+      contentRect: CGRect(origin: .zero, size: wanted),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+    super.init()
+    build(title, size: wanted)
+    connect()
+    refresh()
+    load()
+  }
+
+  private static func size(for film: CGSize, room: CGSize) -> CGSize {
+    let least = Theme.Size.film
+    let margin = CGSize(
+      width: 2 * Theme.Space.large, height: 2 * Theme.Space.large + Theme.Size.filmBar)
+    // A pixel of the recording is one of the screen when there is room for it.
+    let ratio = min(
+      0.5, (room.width - margin.width) / film.width, (room.height - margin.height) / film.height)
+    return CGSize(
+      width: max(least.width, film.width * ratio + margin.width).rounded(),
+      height: max(least.height, film.height * ratio + margin.height).rounded())
+  }
+
+  private func build(_ title: String, size: CGSize) {
+    window.title = title
+    window.isReleasedWhenClosed = false
+    window.contentMinSize = Theme.Size.film
+    window.tabbingMode = .disallowed
+    window.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
+    window.delegate = self
+    window.toolbar = tools.toolbar
+    window.toolbarStyle = .unified
+    var frame = window.frame
+    frame.size.height += size.height - window.contentLayoutRect.height
+    window.setFrame(frame, display: false)
+    let content = NSView(frame: CGRect(origin: .zero, size: window.contentLayoutRect.size))
+    window.contentView = content
+    for view in [screen, controls] as [NSView] {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      content.addSubview(view)
+      view.leadingAnchor.constraint(equalTo: content.leadingAnchor).isActive = true
+      view.trailingAnchor.constraint(equalTo: content.trailingAnchor).isActive = true
+    }
+    NSLayoutConstraint.activate([
+      screen.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor),
+      screen.bottomAnchor.constraint(equalTo: controls.topAnchor),
+      controls.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+    ])
+    window.initialFirstResponder = screen
+  }
+
+  private func connect() {
+    screen.press = { [weak self] in self?.press($0) }
+    controls.play = { [weak self] in self?.press(.play) }
+    controls.choose = { [weak self] options in
+      guard let self else { return }
+      self.options = options
+      actions.choose(options)
+      refresh()
+    }
+    bar.moved = { [weak self] in self?.move($0, to: $1) }
+    bar.ended = { [weak self] in self?.keep() }
+    tools.perform = { [weak self] in self?.perform($0) }
+    tools.file = { [weak self] in
+      guard let self else { return nil }
+      return await prepare { await self.actions.file() }
+    }
+    tools.dropped = { [weak self] in self?.isDelivered = true }
+    observer = player.addPeriodicTimeObserver(
+      forInterval: CMTime(value: 1, timescale: Self.ticksPerSecond), queue: .main
+    ) { [weak self] time in
+      MainActor.assumeIsolated { self?.played(to: time.seconds) }
+    }
+  }
+
+  private func load() {
+    seek(to: position)
+    Task {
+      screen.poster = try? await reel.film.picture(at: reel.range.start)
+      let size = CGSize(width: 0, height: Theme.Size.strip * 2)
+      bar.show(await reel.film.strip(Self.stripCount, fitting: size))
+    }
+  }
+
+  private func refresh() {
+    bar.show(reel.range, position: position)
+    controls.show(reel.range, options, film: reel.film, isPlaying: isPlaying)
+  }
+
+  // MARK: Playing
+
+  package private(set) var isPlaying = false
+
+  /// Where the recording stands, in seconds.
+  package var time: Double { position }
+
+  private func played(to time: Double) {
+    guard isPlaying else { return }
+    if time >= reel.range.end {
+      isPlaying = false
+      player.pause()
+      seek(to: reel.range.end)
+    } else {
+      position = max(reel.range.start, time)
+    }
+    refresh()
+  }
+
+  private func seek(to time: Double) {
+    position = time
+    // The last moment of the film has no picture any more.
+    let shown = min(time, max(0, reel.film.duration - Self.frame))
+    player.seek(
+      to: CMTime(seconds: shown, preferredTimescale: 600), toleranceBefore: .zero,
+      toleranceAfter: .zero)
+  }
+
+  private func pause() {
+    isPlaying = false
+    player.pause()
+  }
+
+  private func togglePlaying() {
+    if isPlaying { return pause() }
+    if position < reel.range.start || position >= reel.range.end - Self.frame {
+      seek(to: reel.range.start)
+    }
+    isPlaying = true
+    player.play()
+  }
+
+  // MARK: Range
+
+  private func move(_ part: TrimBar.Part, to time: Double) {
+    pause()
+    switch part {
+    case .start:
+      reel.range.setStart(time)
+      seek(to: reel.range.start)
+    case .end:
+      reel.range.setEnd(time)
+      seek(to: reel.range.end)
+    case .position:
+      seek(to: min(max(time, reel.range.start), reel.range.end))
+    }
+    refresh()
+  }
+
+  private func keep() {
+    actions.keep(reel.range)
+    isDelivered = false
+  }
+
+  package func press(_ key: FilmScreen.Key) {
+    switch key {
+    case .play: togglePlaying()
+    case .start:
+      move(.start, to: position)
+      keep()
+    case .end:
+      move(.end, to: position)
+      keep()
+    case .whole:
+      reel.range = FilmRange(duration: reel.range.duration)
+      keep()
+    case .step(let seconds): move(.position, to: position + seconds)
+    case .first: move(.position, to: reel.range.start)
+    case .last: move(.position, to: reel.range.end)
+    case .copy: perform(.copy)
+    case .save: perform(.save)
+    case .close: window.performClose(nil)
+    }
+    refresh()
+  }
+
+  // MARK: Actions
+
+  /// What the window says at the moment.
+  package var notice: String { controls.noticeText }
+
+  private func say(_ text: String, isProblem: Bool) {
+    noticeTask?.cancel()
+    controls.say(text, isProblem: isProblem)
+    guard !isProblem, !text.isEmpty else { return }
+    noticeTask = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(Theme.Duration.notice))
+      if !Task.isCancelled { self?.controls.say("", isProblem: false) }
+    }
+  }
+
+  private func prepare<Value>(_ work: () async -> Value) async -> Value {
+    noticeTask?.cancel()
+    reel.progress = { [weak self] in
+      self?.controls.say("Preparing \(Int($0 * 100)) %", isProblem: false)
+    }
+    defer {
+      reel.progress = { _ in }
+      controls.say("", isProblem: false)
+    }
+    return await work()
+  }
+
+  package func perform(_ command: Canvas.Command) {
+    guard !isBusy else { return }
+    isBusy = true
+    pause()
+    refresh()
+    Task {
+      defer { isBusy = false }
+      switch command {
+      case .copy:
+        guard await prepare(actions.copy) else { return say("Not copied", isProblem: true) }
+        isDelivered = true
+        window.close()
+      case .save:
+        if let problem = await prepare(actions.save) { return say(problem, isProblem: true) }
+        isDelivered = true
+        let size = await actions.file().flatMap {
+          try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        }
+        let label = size.map { Int64($0).formatted(.byteCount(style: .file)) }
+        say(["Saved", label].compactMap(\.self).joined(separator: "  "), isProblem: false)
+      }
+    }
+  }
+
+  /// Lets go of the recording.
+  func end() {
+    noticeTask?.cancel()
+    pause()
+    if let observer { player.removeTimeObserver(observer) }
+    observer = nil
+    player.replaceCurrentItem(with: nil)
+  }
+
+  package func windowWillClose(_ notification: Notification) {
+    end()
+    actions.closed(isDelivered)
+  }
+}
+
+/// Shows the moving picture and hears the keys.
+package final class FilmScreen: NSView {
+  package enum Key {
+    case play
+    case start
+    case end
+    case whole
+    case step(Double)
+    case first
+    case last
+    case copy
+    case save
+    case close
+  }
+
+  private static let step = 1.0 / 30
+
+  private let layerOfPlayer: AVPlayerLayer
+  private let picture = CALayer()
+  var press: (Key) -> Void = { _ in }
+  /// What is shown until the player is ready.
+  var poster: CGImage? { didSet { picture.contents = poster } }
+
+  init(player: AVPlayer) {
+    layerOfPlayer = AVPlayerLayer(player: player)
+    super.init(frame: .zero)
+    wantsLayer = true
+    picture.contentsGravity = .resizeAspect
+    layerOfPlayer.videoGravity = .resizeAspect
+    for sublayer in [picture, layerOfPlayer] { layer?.addSublayer(sublayer) }
+    setAccessibilityElement(true)
+    setAccessibilityRole(.image)
+    setAccessibilityLabel("Recording")
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  package override var acceptsFirstResponder: Bool { true }
+  package override var wantsUpdateLayer: Bool { true }
+  package override func updateLayer() {
+    layer?.backgroundColor = Theme.Canvas.background.cgColor
+  }
+
+  package override func layout() {
+    super.layout()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    let area = bounds.insetBy(dx: Theme.Space.large, dy: Theme.Space.large)
+    picture.frame = area
+    layerOfPlayer.frame = area
+    CATransaction.commit()
+  }
+
+  package override func mouseDown(with event: NSEvent) { press(.play) }
+
+  package override func keyDown(with event: NSEvent) {
+    let isFar = event.modifierFlags.contains(.shift)
+    switch (event.keyCode, event.charactersIgnoringModifiers?.lowercased()) {
+    case (49, _): if !event.isARepeat { press(.play) }
+    case (123, _): press(.step(isFar ? -1 : -Self.step))
+    case (124, _): press(.step(isFar ? 1 : Self.step))
+    case (115, _), (126, _): press(.first)
+    case (119, _), (125, _): press(.last)
+    case (53, _): press(.close)
+    case (_, "i"): press(.start)
+    case (_, "o"): press(.end)
+    default: super.keyDown(with: event)
+    }
+  }
+
+  package override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard
+      event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+    else { return false }
+    switch event.charactersIgnoringModifiers?.lowercased() {
+    case "c": press(.copy)
+    case "s": press(.save)
+    case "z": press(.whole)
+    default: return false
+    }
+    return true
+  }
+}

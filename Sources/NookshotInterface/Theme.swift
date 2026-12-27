@@ -8,6 +8,7 @@ enum Theme {
     static let medium: CGFloat = 12
     static let large: CGFloat = 16
     static let wide: CGFloat = 24
+    static let bottom: CGFloat = 120
   }
 
   enum Size {
@@ -26,6 +27,11 @@ enum Theme {
     static let handle: CGFloat = 9
     static let focus: CGFloat = 2
     static let editor = CGSize(width: 920, height: 460)
+    static let film = CGSize(width: 640, height: 400)
+    static let strip: CGFloat = 48
+    static let grip: CGFloat = 12
+    static let filmBar: CGFloat = 112
+    static let recordLine: CGFloat = 2
   }
 
   enum Radius {
@@ -36,6 +42,7 @@ enum Theme {
   @MainActor
   enum Face {
     static let label = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+    static let key = NSFont.systemFont(ofSize: 9, weight: .semibold)
     static let figures = NSFont.monospacedDigitSystemFont(
       ofSize: NSFont.smallSystemFontSize, weight: .medium)
   }
@@ -52,6 +59,8 @@ enum Theme {
     static let buttonPressed = NSColor(srgbRed: 0.72, green: 0.78, blue: 0.9, alpha: 1)
     static let buttonText = NSColor(srgbRed: 0.11, green: 0.11, blue: 0.13, alpha: 1)
     static let danger = NSColor(srgbRed: 0.72, green: 0.11, blue: 0.11, alpha: 0.96)
+    static let off = NSColor(srgbRed: 0.97, green: 0.97, blue: 0.98, alpha: 0.6)
+    static let record = NSColor(srgbRed: 0.9, green: 0.16, blue: 0.16, alpha: 1)
     static let window = NSColor.controlAccentColor
     static let windowStrength: CGFloat = 0.28
   }

@@ -39,7 +39,7 @@ What their users report most often, from the open and closed issues of these pro
 
 ## What makes this one worth using
 
-1. It asks for one permission, to record the screen, and never opens a network connection. There is no account, no update check and no setting for them.
+1. It asks for one permission, to record the screen, and for the microphone only when that is switched on. It never opens a network connection. There is no account, no update check and no setting for them.
 2. Taking an area and copying it never takes the keyboard from the program in use, and the tests prove it from outside with a real program on macOS.
 3. What is blurred or pixelated is gone, whichever tool is used. See [Hiding something for good](#hiding-something-for-good).
 4. It stays small: the few tools that are used every day, each on one key.
@@ -76,6 +76,15 @@ Here blur and pixelate look like themselves and are as safe as the bar, because 
 There is no other kind of blur, so no setting has to be found first. The tests do what an attacker would. The comparison that reads the usual mosaic back in every case gets, for eight different texts below the same area, eight times the same bytes from ours.
 
 The original stays in the history, so that a mark can be moved later. It never leaves the Mac by itself, and Delete removes both.
+
+## Recording
+
+- **Nothing is lost.** AVFoundation writes a movie whose index comes last, so a crash leaves a file that nothing can open. In fragments, each two seconds can be read without what follows. Tried on a disk of 12 MB: it was full after 9.75 seconds, and 8.5 of them could be played. The file is a QuickTime movie while it grows, and an MP4 with its index in front when it is passed on.
+- **`SCRecordingOutput` is not used.** The system can write the file itself since macOS 15, but mixes system sound and microphone only from macOS 27 on, and gives no way to fill the time while nothing moves.
+- **The GIF encoder is our own**, about 400 lines. The one with the best pictures, gifski, is under the AGPL. ImageIO, which comes with macOS, stores whole pictures: for a film with noise in it, its file was three times as large as ours. Ten seconds of a page that scrolls beside a moving shape, 800 pixels wide, take 3.9 MB, and 6.2 to 7.0 MB with the palette filters of ffmpeg 7.1 at the same frame rate, with no difference that we could see. Ours chooses 256 colours for the whole film, spreads the rest with a fixed pattern that does not flicker, and stores only what changed.
+- **15 frames per second for a GIF**, because browsers slow down anything above 50, and what people show in one is rarely faster.
+- **30 frames per second for a movie**, 60 as a choice. A screen only sends frames when something changes, so a recording of a page that is read is small either way.
+- **sRGB is written into the file** as what it is. Most programs write the curve of television in its place, and QuickTime then shows the colours too light.
 
 ## Signature
 
@@ -130,6 +139,6 @@ In [architecture.md](architecture.md#threats).
 
 - The live tests pass on macOS 15, 26 and 27 with the packaged application.
 - Text under blur or pixelation cannot be brought back from an exported file, shown by a test that tries to. Done.
-- A recording that is killed can be played up to the last seconds.
+- A recording that is killed can be played up to the last seconds. Done.
 - A person used it for a day in place of another program, with two displays of different density, in a full screen space and with Stage Manager.
 - Every preference is documented and does what it says.

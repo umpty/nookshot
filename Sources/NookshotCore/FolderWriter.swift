@@ -27,6 +27,20 @@ package struct FolderWriter: Sendable {
 
   @discardableResult
   package func write(_ data: Data, name: String, type: String) throws(SaveProblem) -> URL {
+    try place(name: name, type: type) { try data.write(to: $0) }
+  }
+
+  /// Copies `file`, which takes no time and no space where the file system can share it.
+  @discardableResult
+  package func copy(_ file: URL, name: String) throws(SaveProblem) -> URL {
+    try place(name: name, type: file.pathExtension) {
+      try FileManager.default.copyItem(at: file, to: $0)
+    }
+  }
+
+  private func place(name: String, type: String, fill: (URL) throws -> Void) throws(SaveProblem)
+    -> URL
+  {
     let folderName = folder.lastPathComponent
     let temporary = folder.appending(path: ".nookshot-\(UUID().uuidString)")
     do {
@@ -40,7 +54,7 @@ package struct FolderWriter: Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
       }
       defer { try? FileManager.default.removeItem(at: temporary) }
-      try data.write(to: temporary)
+      try fill(temporary)
       for attempt in 1...Self.mostAttempts {
         let suffix = attempt == 1 ? "" : " \(attempt)"
         let target = folder.appending(path: "\(name)\(suffix).\(type)")

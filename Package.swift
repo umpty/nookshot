@@ -28,13 +28,18 @@ let package = Package(
       swiftSettings: settings
     ),
     .target(
-      name: "NookshotInterface",
+      name: "NookshotFilm",
       dependencies: ["NookshotCore"],
       swiftSettings: settings
     ),
     .target(
+      name: "NookshotInterface",
+      dependencies: ["NookshotCore", "NookshotFilm"],
+      swiftSettings: settings
+    ),
+    .target(
       name: "NookshotSystem",
-      dependencies: ["NookshotCore", "NookshotInterface"],
+      dependencies: ["NookshotCore", "NookshotFilm", "NookshotInterface"],
       swiftSettings: settings
     ),
     .executableTarget(
@@ -48,8 +53,13 @@ let package = Package(
       swiftSettings: settings
     ),
     .testTarget(
+      name: "NookshotFilmTests",
+      dependencies: ["NookshotCore", "NookshotFilm"],
+      swiftSettings: settings
+    ),
+    .testTarget(
       name: "NookshotInterfaceTests",
-      dependencies: ["NookshotCore", "NookshotInterface"],
+      dependencies: ["NookshotCore", "NookshotFilm", "NookshotInterface"],
       swiftSettings: settings
     ),
     .testTarget(

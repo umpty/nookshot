@@ -1,6 +1,8 @@
 package import CoreGraphics
+package import CoreMedia
 package import Foundation
 package import NookshotCore
+package import NookshotFilm
 
 /// A display and what it showed at one moment.
 package struct DisplayPicture: Sendable {
@@ -32,6 +34,44 @@ package protocol ScreenSource: AnyObject {
   func picture(of window: WindowInfo, shadow: Bool) async throws -> Bitmap
   /// Has to be called when a window of this program appears.
   func ownWindowsChanged()
+}
+
+/// What is recorded, and in which size.
+package struct FilmOrder: Sendable, Equatable {
+  package enum Source: Sendable, Equatable {
+    /// A part of a display in points from its upper left corner.
+    case display(CGDirectDisplayID, part: CGRect)
+    case window(CGWindowID)
+  }
+
+  package let source: Source
+  /// In pixels.
+  package let size: CGSize
+  package let options: FilmOptions
+
+  package init(source: Source, size: CGSize, options: FilmOptions) {
+    self.source = source
+    self.size = size
+    self.options = options
+  }
+}
+
+/// The only way to moving pictures and sound.
+@MainActor
+package protocol FilmCamera: AnyObject {
+  /// The clock that the frames and the sound carry.
+  var now: CMTime { get }
+  /// Whether the system lets this program use the microphone. Nothing when it was never asked. Never asks.
+  var isMicrophoneAllowed: Bool? { get }
+  func askForMicrophone() async -> Bool
+  /// Writes into `writer` until it is stopped. Calls `ended` when it cannot go on.
+  func start(
+    _ order: FilmOrder, into writer: FilmWriter, ended: @escaping @Sendable (FilmProblem?) -> Void
+  ) async throws
+  /// Returns when nothing more is written.
+  func stop() async
+  /// How many bytes are left for a file at this place.
+  func freeSpace(at file: URL) -> Int64
 }
 
 @MainActor
@@ -69,6 +109,7 @@ package final class HotKeyRegistration {
 @MainActor
 package protocol Clipboard: AnyObject {
   func write(png: Data) -> Bool
+  func write(file: URL) -> Bool
 }
 
 @MainActor

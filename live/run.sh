@@ -40,7 +40,7 @@ rm "$out/requirement"
 sudo killall tccd || true
 sleep 1
 
-swiftc -swift-version 5 -suppress-warnings live/driver.swift -o "$RUNNER_TEMP/driver"
+swiftc -swift-version 5 -suppress-warnings live/main.swift live/recording.swift -o "$RUNNER_TEMP/driver"
 
 # The first picture makes the system ask once more, over everything else. A person clicks Allow.
 open /Applications/Nookshot.app

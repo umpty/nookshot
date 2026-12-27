@@ -55,6 +55,7 @@ package struct TargetSelector: Sendable {
   package enum Outcome: Sendable, Equatable {
     case area(Area)
     case window(WindowInfo)
+    case display(CGDirectDisplayID)
     case cancelled
   }
 
@@ -63,6 +64,7 @@ package struct TargetSelector: Sendable {
   package private(set) var display: Display
   private let displays: [Display]
   private let windows: [WindowInfo]
+  private let takesDisplays: Bool
   private var drag: Drag?
 
   private struct Drag {
@@ -75,11 +77,15 @@ package struct TargetSelector: Sendable {
 
   private static let clickDistance: CGFloat = 3
 
-  /// Fails without a display.
-  package init?(mode: Mode, displays: [Display], windows: [WindowInfo], pointer: CGPoint) {
+  /// With `takesDisplays`, a click beside all windows takes the whole display. Fails without a display.
+  package init?(
+    mode: Mode, displays: [Display], windows: [WindowInfo], pointer: CGPoint,
+    takesDisplays: Bool = false
+  ) {
     guard let display = displays.first(where: { $0.frame.contains(pointer) }) ?? displays.first
     else { return nil }
     self.mode = mode
+    self.takesDisplays = takesDisplays
     self.displays = displays
     self.windows = windows
     self.display = display
@@ -171,7 +177,7 @@ package struct TargetSelector: Sendable {
       guard selection.width > 0, selection.height > 0 else { return nil }
       return .area(Area(display: display.id, frame: selection))
     }
-    return window.map(Outcome.window)
+    return window.map(Outcome.window) ?? (takesDisplays ? .display(display.id) : nil)
   }
 }
 

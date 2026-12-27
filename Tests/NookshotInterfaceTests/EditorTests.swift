@@ -383,7 +383,7 @@ private let sampleMarks: [Mark] = [
   private func edit(_ bench: Bench) async throws -> (id: UUID, editor: EditorWindow) {
     await bench.capturer.take(.screen)
     let entry = try #require(bench.previews.entries.first)
-    bench.previews.act(entry.id, .edit)
+    bench.captures.act(.edit, on: entry.id)
     return (entry.id, try #require(bench.captures.editors[entry.id]))
   }
 
@@ -421,8 +421,8 @@ private let sampleMarks: [Mark] = [
       let id = try #require(bench.previews.entries.first?.id)
       let folder = bench.folder.appending(path: "Files/\(id.uuidString)").path(
         percentEncoded: false)
-      try await until { bench.previews.file(id) != nil }
-      bench.previews.act(id, .edit)
+      try await until { bench.captures.file(of: id) != nil }
+      bench.captures.act(.edit, on: id)
       let editor = try #require(bench.captures.editors[id])
       draw(editor)
       editor.perform(.copy)
@@ -438,14 +438,14 @@ private let sampleMarks: [Mark] = [
       draw(editor)
       editor.close()
       try await until { bench.previews.entries.map(\.id) == [id] }
-      try await until { bench.previews.file(id) != nil }
-      let file = try #require(bench.previews.file(id))
+      try await until { bench.captures.file(of: id) != nil }
+      let file = try #require(bench.captures.file(of: id))
       let dragged = try Bitmap.decoded(Data(contentsOf: file))
       let plain = try Pictures.desktop(size: CGSize(width: 1200, height: 800), scale: 2)
       #expect(try Pictures.difference(dragged, plain) > 0.05)
       let folder = file.deletingLastPathComponent().path(percentEncoded: false)
       #expect(try FileManager.default.contentsOfDirectory(atPath: folder).count == 1)
-      bench.previews.act(id, .edit)
+      bench.captures.act(.edit, on: id)
       #expect(bench.captures.editors[id]?.canvas.editor.drawing.marks.count == 1)
     }
   }
