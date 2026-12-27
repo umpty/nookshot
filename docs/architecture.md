@@ -82,17 +82,17 @@ macOS 15, 26 and 27, on Apple silicon and Intel. The live tests run on Apple sil
 | Budget | Target | Measured on workers without a graphics card | By |
 |---|---|---|---|
 | From shortcut to overlay, median of ten | under 150 ms | 40 to 90 ms. The first one after a start 55 to 370 ms | `live/main.swift` |
-| From preview to editor | under 400 ms | 160 to 450 ms, median 230 ms | `live/main.swift` |
+| From preview to editor, median of seven | under 400 ms | 90 to 300 ms. A single one up to 710 ms | `live/main.swift` |
 | A frame while drawing on a picture of 5120 by 2880 pixels | under 33 ms | 21 ms at worst, on an Apple M4 Max held back to its slow cores | by hand |
 | From letting go to the preview | under 250 ms | at most 43 ms | `live/main.swift` |
-| From letting go to the recording | under 500 ms | 230 to 330 ms | `live/recording.swift` |
-| From stopping to the preview | under 500 ms | 250 to 300 ms | `live/recording.swift` |
-| From preview to the window of a recording | under 600 ms | 150 to 570 ms | `live/recording.swift` |
+| From letting go to the recording | under 500 ms | 150 to 330 ms | `live/recording.swift` |
+| From stopping to the preview | under 500 ms | 90 to 300 ms | `live/recording.swift` |
+| From preview to the window of a recording | under 600 ms | 120 to 570 ms | `live/recording.swift` |
 | Processor for 10 s of a screen of 1024 by 768 pixels | under 1 s | 0.5 to 0.8 s | `live/recording.swift` |
 | What a crash takes of a recording | under 4 s | 1.5 s | `live/recording.swift` |
 | Processor when idle for 20 s | under 0.1 s | 0.01 to 0.07 s | `live/run.sh` |
-| Memory after the live tests | under 150 MB | 57 to 60 MB | `live/run.sh` |
-| Disk image | under 5 MB | 1.1 MB | `make bundle` |
+| Memory after the live tests | under 150 MB | 40 to 60 MB | `live/run.sh` |
+| Disk image | under 5 MB | 2.1 MB | `make bundle` |
 
 ## Design tokens
 
