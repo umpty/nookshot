@@ -81,7 +81,8 @@ extension Bench {
         await bench.recorder.stop()
       }
       // Nothing was filmed, so nothing is kept.
-      #expect(await bench.history.entries.isEmpty && bench.complaints == 2)
+      #expect(await bench.history.entries.isEmpty)
+      #expect(bench.told == ["Nothing was recorded", "Nothing was recorded"])
     }
   }
 
@@ -133,6 +134,8 @@ extension Bench {
       try await until { bench.previews.entries.count == 1 }
       #expect(bench.previews.entries.first?.card.messageText == "Disk full")
       #expect(await bench.history.entries.first?.film?.duration != nil)
+      await bench.recorder.toggle(.recordScreen)
+      #expect(!bench.recorder.isRecording && bench.told == ["Disk full"])
     }
   }
 
@@ -140,7 +143,7 @@ extension Bench {
     try await withBench { bench in
       bench.camera.fails = true
       await bench.recorder.toggle(.recordScreen)
-      #expect(!bench.recorder.isRecording && bench.complaints == 1)
+      #expect(!bench.recorder.isRecording && bench.told == ["Recording did not start"])
       #expect(await bench.history.entries.isEmpty)
       bench.camera.fails = false
       await bench.recorder.toggle(.recordScreen)
@@ -160,9 +163,13 @@ extension Bench {
       try FileManager.default.copyItem(at: bench.folder.appending(path: "History"), to: left)
       let empty = left.appending(path: UUID().uuidString)
       try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: false)
+      let unreadable = History(root: left, limit: 9)
+      let broken = UUID()
+      try Data("half a film".utf8).write(
+        to: await unreadable.beginFilm(broken, date: .distantPast, application: nil))
       await bench.recorder.stop()
 
-      let history = History(root: left, limit: 0)
+      let history = History(root: left, limit: 9)
       let films = Films(
         clipboard: bench.clipboard, store: bench.store, history: history, previews: bench.previews,
         files: bench.folder.appending(path: "Files"), present: { _ in })
@@ -175,7 +182,10 @@ extension Bench {
       #expect(entry.card.messageText == "Recovered")
       let duration = try #require(await history.entries.first?.film?.duration)
       #expect(duration >= 5 - 2 * FilmWriter.fragment, "\(duration)")
-      #expect(await history.unfinishedFilms.isEmpty)
+      // What cannot be read is not thrown away.
+      #expect(await history.unfinishedFilms.map(\.id) == [broken])
+      #expect(bench.previews.entries.count == 1)
+      await history.keep(0)
       // The history is off, so it only lives as long as its preview.
       bench.previews.close(entry.id)
       try await until { await history.entries.isEmpty }

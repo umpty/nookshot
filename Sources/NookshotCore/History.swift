@@ -63,7 +63,7 @@ package actor History {
   private static let cutName = "cut.json"
   private static let ownerOnly = [FileAttributeKey.posixPermissions: 0o700]
 
-  private let root: URL
+  package let root: URL
   private var limit: Int
   private var known: [Entry]?
   private var held: Set<UUID> = []
