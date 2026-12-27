@@ -269,7 +269,7 @@ import Testing
       thumbnails.forget(Theme.Size.recent, except: [entries[0]])
       #expect(thumbnails.count == 1)
       // It is filled again when it opens again.
-      library.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+      library.appear()
       library.window.contentView?.layoutSubtreeIfNeeded()
       try await until { library.isDrawn && thumbnails.count == 5 }
     }

@@ -305,6 +305,7 @@ package final class Application {
   }
 
   private func showAll() {
+    library.appear()
     library.window.centerWhenHidden()
     around.present(library.window)
   }

@@ -468,11 +468,31 @@ func chooseInMenu(_ names: String...) -> Bool {
 /// Whether the keyboard went from this program to a window of the application.
 func hasKeyboard() -> Bool { onMain { !NSApp.isActive } }
 
+/// Closes the window of the application that is in front, without the keyboard.
+func closeInFront() {
+  guard
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first,
+    let windows = attribute(
+      AXUIElementCreateApplication(running.processIdentifier), kAXWindowsAttribute)
+      as? [AXUIElement],
+    let button = windows.lazy.compactMap({ attribute($0, kAXCloseButtonAttribute) }).first
+  else { return }
+  AXUIElementPerformAction(
+    unsafeDowncast(button, to: AXUIElement.self), kAXPressAction as CFString)
+  _ = waitFor(5) { filmWindows().isEmpty }
+}
+
 /// Opens the window with all captures through the menu, and closes it. Says what went wrong.
 func showLibrary() -> String? {
   guard chooseInMenu("Recent", "All Captures…") else { return "the menu item of all captures" }
   guard waitFor(5, { !filmWindows().isEmpty }) != nil else { return "the window of all captures" }
-  guard waitFor(5, hasKeyboard) != nil else { return "the keyboard for all captures" }
+  guard waitFor(5, hasKeyboard) != nil else {
+    _ = reference(nil, named: "captures-without-keyboard")
+    let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"
+    // Left open it would count as the editor and the recording of the next round.
+    closeInFront()
+    return "the keyboard for all captures, which \(front) has"
+  }
   wait(1)
   _ = reference(nil, named: "captures")
   for _ in 0..<4 { press(kVK_PageDown) }

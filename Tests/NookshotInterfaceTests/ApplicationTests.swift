@@ -73,6 +73,26 @@ private func withDesk(isAllowed: Bool = true, _ body: (Desk) async throws -> Voi
 
 @MainActor
 @Suite struct ApplicationTests {
+  /// The window of the test never comes on the screen and never gets the keyboard.
+  @Test func allCapturesAreThereWithoutTheKeyboard() async throws {
+    let desk = try Desk()
+    defer { desk.tearDown() }
+    await desk.application.start()
+    try desk.press(.screen)
+    try await until { desk.application.library.entries.count == 1 }
+    let window = desk.application.library.window
+    let scroll = window.contentView?.subviews.lazy.compactMap { $0 as? NSScrollView }.first
+    let grid = try #require(scroll?.documentView as? NSCollectionView)
+    desk.application.menu.showAll()
+    #expect(desk.presented.last === window)
+    #expect(grid.numberOfItems(inSection: 0) == 1)
+    window.close()
+    #expect(grid.numberOfItems(inSection: 0) == 0)
+    desk.application.menu.showAll()
+    #expect(grid.numberOfItems(inSection: 0) == 1)
+    await desk.application.settle()
+  }
+
   @Test func allPreviewsAreClosedAtOnce() async throws {
     var asked: [Int] = []
     var answer = false

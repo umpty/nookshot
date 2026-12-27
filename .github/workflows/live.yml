@@ -48,7 +48,7 @@ jobs:
           path: ${{ runner.temp }}/live
   live:
     needs: package
-    if: ${{ !cancelled() && !inputs.minutes && needs.package.outputs.image != '' }}
+    if: ${{ !cancelled() && inputs.minutes == 0 && needs.package.outputs.image != '' }}
     strategy:
       fail-fast: false
       matrix:
