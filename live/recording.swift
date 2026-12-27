@@ -392,20 +392,22 @@ func fillHistory() {
 /// Opens the window with all captures through the menu, and closes it. Says whether it was there.
 func showLibrary() -> Bool {
   guard let item = statusItem() else { return false }
-  // The press only returns when the menu is closed again.
-  let place = frame(item).map(center) ?? .zero
-  mouse(.mouseMoved, place)
-  mouse(.leftMouseDown, place)
-  wait(0.15)
-  mouse(.leftMouseUp, place)
-  wait(0.7)
-  guard let recent = elements(item).first(where: { labels($0).contains("Recent") }) else {
+  // A made click on the menu bar gets lost at times, and a press by assistive technology does not. It only returns
+  // when the menu is closed again.
+  Thread.detachNewThread { AXUIElementPerformAction(item, kAXPressAction as CFString) }
+  func recentItem() -> AXUIElement? {
+    elements(item).first { labels($0).contains("Recent") && (frame($0)?.width ?? 0) > 0 }
+  }
+  guard waitFor(5, { recentItem() != nil }) != nil, let recent = recentItem() else {
     press(kVK_Escape)
     return false
   }
   hover(recent)
   wait(0.7)
-  guard let all = elements(recent).first(where: { labels($0).contains("All Captures…") }) else {
+  let all = elements(recent).first {
+    labels($0).contains("All Captures…") && (frame($0)?.width ?? 0) > 0
+  }
+  guard let all else {
     press(kVK_Escape)
     press(kVK_Escape)
     return false
@@ -420,6 +422,16 @@ func showLibrary() -> Bool {
   return isThere && waitFor(5) { filmWindows().isEmpty } != nil
 }
 
+/// Opens the window of the newest preview with its key, once it has come in and the pointer has moved onto it.
+func openCard() -> Bool {
+  guard waitFor(10, { !cards().isEmpty }) != nil else { return false }
+  wait(0.6)
+  mouse(.mouseMoved, CGPoint(x: 900, y: 500))
+  hoverCard()
+  press(kVK_Return, .maskCommand)
+  return waitFor(5) { !filmWindows().isEmpty } != nil
+}
+
 /// One round of what people do all day: captures that stack and go, the editor, a recording with its window, all
 /// captures. Says what did not open or close.
 func useEverything() -> [String] {
@@ -431,10 +443,7 @@ func useEverything() -> [String] {
   if cards().count < 2 { missing.append("previews") }
   closeCards()
   press(kVK_ANSI_3, otherKeys)
-  _ = waitFor { !cards().isEmpty }
-  hoverCard()
-  press(kVK_Return, .maskCommand)
-  if waitFor(5, { !filmWindows().isEmpty }) == nil { missing.append("editor") }
+  if !openCard() { missing.append("editor") }
   wait(0.5)
   type(kVK_Escape)
   type(kVK_Escape)
@@ -444,10 +453,7 @@ func useEverything() -> [String] {
   press(recordScreenKeys.code, recordScreenKeys.flags)
   wait(3)
   press(recordScreenKeys.code, recordScreenKeys.flags)
-  _ = waitFor(10) { !cards().isEmpty }
-  hoverCard()
-  press(kVK_Return, .maskCommand)
-  if waitFor(5, { !filmWindows().isEmpty }) == nil { missing.append("window of the recording") }
+  if !openCard() { missing.append("window of the recording") }
   wait(1)
   type(kVK_Escape)
   if waitFor(5, { filmWindows().isEmpty }) == nil { missing.append("end of the recording") }
@@ -463,10 +469,11 @@ func endurance(minutes: Double) {
   fillHistory()
   let begin = Date()
   var used: [(memory: Double, files: Int)] = []
-  var missing: Set<String> = []
+  var missing: [String] = []
   var idle: [Double] = []
   repeat {
-    missing.formUnion(useEverything())
+    let round = used.count + 1
+    missing += useEverything().map { "\($0) in round \(round)" }
     wait(3)
     let before = processorTime()
     wait(10)
@@ -479,7 +486,7 @@ func endurance(minutes: Double) {
     fflush(stdout)
   } while -begin.timeIntervalSinceNow < minutes * 60 || used.count < 4
   let (first, last) = (used[1], used[used.count - 1])
-  check("everything opens and closes in every round", missing.isEmpty, "\(missing.sorted())")
+  check("everything opens and closes in every round", missing.isEmpty, "\(missing)")
   check(
     "the rounds leave no memory behind", last.memory < first.memory + 30,
     "\(first.memory) MB, then \(last.memory) MB")
@@ -499,21 +506,27 @@ func renamed() {
     ls /Applications | grep -i nookshot
     open /Applications/Nookshot.app; sleep 4; open /Applications/Nookshot.app; sleep 2
     """)
-  func opensAtLogin() -> Bool? {
-    _ = pressControl("General")
-    wait(1)
-    let control = settingsElements().first {
+  /// The switch, not the words beside it.
+  func loginSwitch() -> AXUIElement? {
+    settingsElements().first {
       labels($0).contains("Open at login")
         && attribute($0, kAXRoleAttribute) as? String != kAXStaticTextRole
     }
-    return (control.flatMap { attribute($0, kAXValueAttribute) } as? NSNumber)?.boolValue
+  }
+  func opensAtLogin() -> Bool? {
+    _ = pressControl("General")
+    wait(1)
+    return (loginSwitch().flatMap { attribute($0, kAXValueAttribute) } as? NSNumber)?.boolValue
   }
   let before = opensAtLogin()
-  _ = pressControl("Open at login")
+  let isPressed =
+    loginSwitch().map { AXUIElementPerformAction($0, kAXPressAction as CFString) == .success }
+    ?? false
   wait(2)
   check(
     "opening at login can be switched on", before == false && opensAtLogin() == true,
-    "\(String(describing: before)), then \(String(describing: opensAtLogin()))")
+    "\(String(describing: before)), pressed \(isPressed), then \(String(describing: opensAtLogin()))"
+  )
   _ = reference(nil, named: "login-on")
   // Another version has another signature, and so another fingerprint.
   run(
