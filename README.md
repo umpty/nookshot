@@ -85,7 +85,7 @@ Drag to record an area, click a window to record it alone, or click beside all w
 | P | Pointer |
 | C | Clicks |
 
-While it runs, the menu bar shows a red dot and the time. Click it to stop, or press the keys again. Nothing of Nookshot is in the recording.
+While it runs, the menu bar shows a red dot and the time. Click it to stop, or press the keys again. Nothing of Nookshot is in the recording. A window that is recorded alone has a sign of macOS in its title bar, in place of its buttons. An area drawn around the window has none.
 
 It ends in the corner like a picture. ⌘C copies the file, and Edit opens it to cut the start and the end:
 
