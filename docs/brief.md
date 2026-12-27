@@ -39,7 +39,7 @@ What their users report most often, from the open and closed issues of these pro
 
 ## What makes this one worth using
 
-1. It asks for one permission, to record the screen, and never opens a network connection. There is no account, no update check and no setting for them.
+1. It asks for one permission, to record the screen, and for the microphone only when that is switched on. It never opens a network connection. There is no account, no update check and no setting for them.
 2. Taking an area and copying it never takes the keyboard from the program in use, and the tests prove it from outside with a real program on macOS.
 3. What is blurred or pixelated is gone, whichever tool is used. See [Hiding something for good](#hiding-something-for-good).
 4. It stays small: the few tools that are used every day, each on one key.

@@ -13,7 +13,8 @@ struct GifPalette {
       var blue = 0
     }
 
-    fileprivate var bins = [Bin](repeating: Bin(), count: GifPalette.side * GifPalette.side * GifPalette.side)
+    fileprivate var bins = [Bin](
+      repeating: Bin(), count: GifPalette.side * GifPalette.side * GifPalette.side)
 
     mutating func add(_ frame: GifFrame) {
       for color in frame.colors {
@@ -40,7 +41,8 @@ struct GifPalette {
   init(_ histogram: Histogram, count: Int = GifPalette.largest) {
     var boxes = [Box(histogram.bins.filter { $0.count > 0 }.map(Point.init))]
     while boxes.count < count {
-      guard let widest = boxes.indices.max(by: { boxes[$0].spread < boxes[$1].spread }), boxes[widest].spread > 0,
+      guard let widest = boxes.indices.max(by: { boxes[$0].spread < boxes[$1].spread }),
+        boxes[widest].spread > 0,
         let (first, second) = boxes[widest].split()
       else { break }
       boxes[widest] = first
@@ -101,7 +103,8 @@ struct GifPalette {
     var mean: GifColor {
       let sum = max(points.reduce(0) { $0 + $1.weight }, 1)
       let mean = points.reduce(SIMD3<Double>()) { $0 + $1.value * $1.weight } / sum
-      return GifColor(red: Int(mean.x.rounded()), green: Int(mean.y.rounded()), blue: Int(mean.z.rounded()))
+      return GifColor(
+        red: Int(mean.x.rounded()), green: Int(mean.y.rounded()), blue: Int(mean.z.rounded()))
     }
 
     func split() -> (Box, Box)? {

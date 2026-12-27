@@ -15,7 +15,7 @@ bundle: build notices
 	plutil -replace CFBundleShortVersionString -string "$(VERSION)" "$(contents)/Info.plist"
 	plutil -replace CFBundleVersion -string "$(VERSION)" "$(contents)/Info.plist"
 	plutil -lint "$(contents)/Info.plist"
-	codesign --force --options runtime --sign - ".build/bundle/$(app).app"
+	codesign --force --options runtime --entitlements packaging/entitlements.plist --sign - ".build/bundle/$(app).app"
 	codesign --verify --strict ".build/bundle/$(app).app"
 	ln -s /Applications .build/bundle/Applications
 	hdiutil create -volname "$(app)" -srcfolder .build/bundle -format ULFO -ov "dist/$(binary)-v$(VERSION)-macos-universal.dmg"

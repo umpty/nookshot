@@ -213,7 +213,7 @@ import Testing
   @Test func copyFromThePreviewClosesIt() async throws {
     try await withBench { bench in
       let entry = try await card(bench)
-      bench.previews.act(entry.id, .copy)
+      bench.captures.act(.copy, on: entry.id)
       try await until { bench.previews.entries.isEmpty }
       #expect(bench.clipboard.written.count == 1)
     }
@@ -223,7 +223,7 @@ import Testing
     try await withBench { bench in
       bench.clipboard.works = false
       let entry = try await card(bench)
-      bench.previews.act(entry.id, .copy)
+      bench.captures.act(.copy, on: entry.id)
       try await until { entry.card.messageText == "Not copied" }
       #expect(bench.previews.entries.count == 1)
     }
@@ -232,7 +232,7 @@ import Testing
   @Test func saveFromThePreviewWritesTheFile() async throws {
     try await withBench { bench in
       let entry = try await card(bench)
-      bench.previews.act(entry.id, .save)
+      bench.captures.act(.save, on: entry.id)
       try await until { bench.previews.entries.isEmpty }
       #expect(bench.savedFiles().count == 1)
       #expect(bench.savedFiles().first?.hasSuffix(".png") == true)
@@ -243,7 +243,7 @@ import Testing
     try await withBench { bench in
       bench.store.update { $0.folder = bench.folder.appending(path: "gone/deep") }
       let entry = try await card(bench)
-      bench.previews.act(entry.id, .save)
+      bench.captures.act(.save, on: entry.id)
       try await until { entry.card.messageText == "No folder deep" }
       #expect(bench.previews.entries.count == 1)
     }
@@ -262,9 +262,9 @@ import Testing
       let entry = try await card(bench)
       let files = bench.folder.appending(path: "Files/\(entry.id.uuidString)").path(
         percentEncoded: false)
-      try await until { bench.previews.file(entry.id) != nil }
+      try await until { bench.captures.file(of: entry.id) != nil }
       #expect(FileManager.default.fileExists(atPath: files))
-      bench.previews.act(entry.id, .delete)
+      bench.captures.act(.delete, on: entry.id)
       #expect(bench.previews.entries.isEmpty)
       try await until {
         let isStored = await !bench.history.entries.isEmpty

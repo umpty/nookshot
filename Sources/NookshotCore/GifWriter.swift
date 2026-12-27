@@ -9,8 +9,10 @@ struct GifWriter {
   private static let ditherStrength = 20
   /// An ordered pattern does not move between frames, so it costs nothing in areas that stand still.
   private static let pattern: [Int] = [
-    0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30,
-    54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23,
+    0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60,
+    28, 52, 20, 62, 30,
+    54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5,
+    37, 63, 31, 55, 23,
     61, 29, 53, 21,
   ]
 
@@ -43,7 +45,9 @@ struct GifWriter {
     data.append(short: height)
     data.append(contentsOf: [0xf0 | UInt8(depth - 1), 0, 0])
     for index in 0..<1 << depth {
-      let color = palette.colors.indices.contains(index) ? palette.colors[index] : GifColor(red: 0, green: 0, blue: 0)
+      let color =
+        palette.colors.indices.contains(index)
+        ? palette.colors[index] : GifColor(red: 0, green: 0, blue: 0)
       let (red, green, blue) = color.channels
       data.append(contentsOf: [UInt8(red), UInt8(green), UInt8(blue)])
     }
@@ -110,7 +114,8 @@ struct GifWriter {
     let step = (Self.pattern[(y & 7) * 8 + (x & 7)] - 32) * Self.ditherStrength / 32
     let (red, green, blue) = color.channels
     func shifted(_ value: Int) -> Int { min(255, max(0, value + step)) }
-    return UInt8(palette.index(of: GifColor(red: shifted(red), green: shifted(green), blue: shifted(blue))))
+    return UInt8(
+      palette.index(of: GifColor(red: shifted(red), green: shifted(green), blue: shifted(blue))))
   }
 
   private func image(

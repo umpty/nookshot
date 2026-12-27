@@ -1,0 +1,455 @@
+import AVFoundation
+import AppKit
+import Carbon.HIToolbox
+
+// Records with the installed application, and looks into the files that come out.
+
+let recordKeys = (code: kVK_ANSI_6, flags: otherKeys)
+let recordScreenKeys = (code: kVK_ANSI_7, flags: otherKeys)
+let historyFolder = URL.applicationSupportDirectory.appending(path: "Nookshot/History")
+/// Where the program in use shows something that moves.
+let filmed = CGRect(x: 320, y: 300, width: 401, height: 240)
+
+/// A square that goes round, so that there is a new picture for each frame.
+final class Runner: NSView {
+  private var position: CGFloat = 0
+  private var timer: Timer?
+
+  func run() {
+    timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.position += 3
+        self?.needsDisplay = true
+      }
+    }
+  }
+
+  func rest() {
+    timer?.invalidate()
+    timer = nil
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.white.setFill()
+    bounds.fill()
+    NSColor.systemPurple.setFill()
+    let x = position.truncatingRemainder(dividingBy: bounds.width)
+    NSRect(x: x, y: 0, width: bounds.height, height: bounds.height).fill()
+  }
+}
+
+/// A recording as it lies in the history.
+struct Recorded {
+  let folder: URL
+  let size: CGSize
+  let duration: Double
+  let frames: Int
+  let loudness: [Float]
+  let asset: AVURLAsset
+
+  static func folders() -> Set<String> {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: historyFolder.path)) ?? []
+    return Set(
+      names.filter {
+        FileManager.default.fileExists(
+          atPath: historyFolder.appending(path: "\($0)/recording.mov").path)
+      })
+  }
+
+  init?(_ file: URL) {
+    let asset = AVURLAsset(url: file)
+    self.asset = asset
+    folder = file.deletingLastPathComponent()
+    guard let track = asset.tracks(withMediaType: .video).first else { return nil }
+    size = track.naturalSize
+    duration = asset.duration.seconds
+    var count = 0
+    Self.read(asset, track, nil) { count += $0.numSamples }
+    frames = count
+    loudness = asset.tracks(withMediaType: .audio).map { track in
+      var loudest: Float = 0
+      let settings: [String: Any] = [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
+        AVLinearPCMIsFloatKey: true,
+      ]
+      Self.read(asset, track, settings) { sample in
+        guard let bytes = try? sample.dataBuffer?.dataBytes() else { return }
+        bytes.withUnsafeBytes { raw in
+          for value in raw.bindMemory(to: Float.self) { loudest = max(loudest, abs(value)) }
+        }
+      }
+      return loudest
+    }
+  }
+
+  private static func read(
+    _ asset: AVAsset, _ track: AVAssetTrack, _ settings: [String: Any]?,
+    _ body: (CMSampleBuffer) -> Void
+  ) {
+    guard let reader = try? AVAssetReader(asset: asset) else { return }
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+    reader.add(output)
+    reader.startReading()
+    while let sample = output.copyNextSampleBuffer() { body(sample) }
+  }
+
+  func picture(at time: Double, named name: String) -> Pixels? {
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.requestedTimeToleranceBefore = .zero
+    generator.requestedTimeToleranceAfter = .zero
+    let image = try? generator.copyCGImage(
+      at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil)
+    if let image {
+      let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+      try? data?.write(to: pictures.appending(path: "\(name).png"))
+    }
+    return Pixels(image)
+  }
+
+  var summary: String {
+    "\(Int(size.width))x\(Int(size.height)), \(String(format: "%.2f", duration)) s, \(frames) frames, loudness \(loudness)"
+  }
+}
+
+func outlines(_ area: CGRect) -> [Shown] {
+  windows().filter {
+    $0.layer == 25 && abs($0.frame.width - area.width) < 8 && $0.frame.minX < area.minX
+  }
+}
+
+/// The previews, without the line around an area.
+func cards() -> [Shown] { previews().filter { $0.frame.minX < 40 && $0.frame.width < 300 } }
+
+func overlayForRecording() {
+  mouse(.mouseMoved, CGPoint(x: 900, y: 300))
+  press(recordKeys.code, recordKeys.flags)
+  _ = waitFor { !overlays().isEmpty }
+  wait(0.3)
+}
+
+func newest(besides known: Set<String>) -> Recorded? {
+  Recorded.folders().subtracting(known).first.flatMap {
+    Recorded(historyFolder.appending(path: "\($0)/recording.mov"))
+  }
+}
+
+func hoverCard() {
+  guard let card = cards().first?.frame else { return }
+  mouse(.mouseMoved, CGPoint(x: card.midX, y: card.maxY - 8))
+  mouse(.mouseMoved, CGPoint(x: card.midX + 2, y: card.maxY - 10))
+  wait(0.3)
+}
+
+func closeCards() {
+  while let card = cards().first {
+    hoverCard()
+    press(kVK_ANSI_W, .maskCommand)
+    guard waitFor(3, { !cards().contains { $0.id == card.id } }) != nil else { return }
+  }
+}
+
+func copiedFile() -> URL? { NSURL(from: .general) as URL? }
+
+func statusItem() -> AXUIElement? {
+  guard
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first,
+    let bar = attribute(
+      AXUIElementCreateApplication(running.processIdentifier), "AXExtrasMenuBar")
+  else { return nil }
+  return
+    (attribute(unsafeDowncast(bar, to: AXUIElement.self), kAXChildrenAttribute)
+    as? [AXUIElement])?.first
+}
+
+func processorTime() -> Double {
+  let pipe = Pipe()
+  let tool = Process()
+  tool.executableURL = URL(filePath: "/bin/bash")
+  tool.arguments = ["-c", "ps -o time= -p $(pgrep -x nookshot)"]
+  tool.standardOutput = pipe
+  try? tool.run()
+  tool.waitUntilExit()
+  let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+  return text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":").reduce(0) {
+    $0 * 60 + (Double($1) ?? 0)
+  }
+}
+
+func recording() {
+  let runner = onMain { () -> Runner in
+    let runner = Runner(frame: NSRect(x: 0, y: 200, width: 500, height: 40))
+    Stage.shared.window.contentView?.addSubview(runner)
+    runner.run()
+    return runner
+  }
+  areaRecording()
+  soundRecording()
+  screenRecording()
+  windowRecording()
+  trimming()
+  onMain { runner.rest() }
+  fullDisk()
+  onMain { runner.run() }
+  cutOff()
+  onMain { runner.removeFromSuperview() }
+}
+
+func areaRecording() {
+  let known = Recorded.folders()
+  overlayForRecording()
+  _ = reference(nil, named: "record-overlay")
+  drag(from: filmed.origin, to: CGPoint(x: filmed.maxX, y: filmed.maxY))
+  let started = waitFor { !outlines(filmed).isEmpty }
+  check("a drag starts a recording", started != nil, "ms: \(started.map { Int($0) } ?? -1)")
+  wait(1)
+  let before = reference(filmed, named: "record-expected")
+  for step in 0..<20 {
+    mouse(.mouseMoved, CGPoint(x: 400 + step * 8, y: 400))
+    wait(0.05)
+  }
+  mouse(.leftMouseDown, CGPoint(x: 560, y: 400))
+  wait(0.3)
+  mouse(.leftMouseUp, CGPoint(x: 560, y: 400))
+  _ = reference(nil, named: "record-running")
+  let title = statusItem().map { labels($0) } ?? []
+  check("the menu bar shows the time", title.contains { $0.contains("0:0") }, "\(title)")
+  check(
+    "the program in use is still active",
+    onMain { NSApp.isActive && Stage.shared.window.isKeyWindow })
+  wait(1)
+  press(recordKeys.code, recordKeys.flags)
+  let shown = waitFor { !cards().isEmpty }
+  check("the same keys stop it", shown != nil, "ms to the preview: \(shown.map { Int($0) } ?? -1)")
+  check("nothing stays around the area", outlines(filmed).isEmpty)
+  wait(0.5)
+  _ = reference(nil, named: "record-preview")
+  let film = newest(besides: known)
+  let summary = film?.summary ?? "none"
+  check("the size is even", film?.size == CGSize(width: 400, height: 240), summary)
+  check("the length is right", (film?.duration ?? 0) > 3 && (film?.duration ?? 0) < 7, summary)
+  check(
+    "it moves", Double(film?.frames ?? 0) > 15 * (film?.duration ?? .infinity), summary)
+  let picture = film?.picture(at: 1, named: "record-frame")
+  let cropped = before.flatMap { $0.columns(400) }
+  let difference = picture.flatMap { picture in
+    cropped.map { picture.difference(to: $0, steps: 24) }
+  }
+  // The square is somewhere else, and colours next to each other share a pixel in every film.
+  check(
+    "it shows what was there, without the line around it", (difference ?? 1) < 0.25,
+    "\(difference ?? 1)")
+  let pointer = film?.picture(at: max(0, (film?.duration ?? 0) - 1.2), named: "record-pointer")
+  check("a later picture is there too", pointer != nil)
+
+  hoverCard()
+  press(kVK_ANSI_C, .maskCommand)
+  check("Command C copies the file", waitFor(20) { cards().isEmpty } != nil)
+  let copy = copiedFile()
+  let result = copy.flatMap(Recorded.init)
+  check(
+    "it is a movie of the same length",
+    copy?.pathExtension == "mp4" && abs((result?.duration ?? 0) - (film?.duration ?? 9)) < 0.1,
+    "\(copy?.lastPathComponent ?? "none"), \(result?.summary ?? "none"), \(bytes(copy)) bytes")
+}
+
+func bytes(_ file: URL?) -> Int {
+  file.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
+}
+
+func soundRecording() {
+  let known = Recorded.folders()
+  overlayForRecording()
+  press(kVK_ANSI_S)
+  press(kVK_ANSI_M)
+  press(kVK_ANSI_C)
+  wait(0.3)
+  _ = reference(nil, named: "record-overlay-sound")
+  drag(from: filmed.origin, to: CGPoint(x: filmed.maxX, y: filmed.maxY))
+  _ = waitFor { !outlines(filmed).isEmpty }
+  wait(1)
+  let speech = try? Process.run(
+    URL(filePath: "/usr/bin/afplay"), arguments: ["/System/Library/Sounds/Submarine.aiff"])
+  wait(0.5)
+  mouse(.mouseMoved, CGPoint(x: 500, y: 400))
+  mouse(.leftMouseDown, CGPoint(x: 500, y: 400))
+  wait(0.5)
+  _ = reference(nil, named: "record-click")
+  mouse(.leftMouseUp, CGPoint(x: 500, y: 400))
+  speech?.waitUntilExit()
+  wait(1)
+  press(recordKeys.code, recordKeys.flags)
+  _ = waitFor { !cards().isEmpty }
+  let film = newest(besides: known)
+  check(
+    "system sound and microphone have a track each", film?.loudness.count == 2,
+    film?.summary ?? "none")
+  check("the system sound is heard", (film?.loudness.max() ?? 0) > 0.01, "\(film?.loudness ?? [])")
+  _ = film?.picture(at: 1.9, named: "record-click-frame")
+  hoverCard()
+  press(kVK_ANSI_C, .maskCommand)
+  _ = waitFor(20) { cards().isEmpty }
+  let result = copiedFile().flatMap(Recorded.init)
+  check("the copy has both in one", result?.loudness.count == 1, result?.summary ?? "none")
+  overlayForRecording()
+  for code in [kVK_ANSI_S, kVK_ANSI_M, kVK_ANSI_C] { press(code) }
+  press(kVK_Escape)
+  _ = waitFor { overlays().isEmpty }
+}
+
+func screenRecording() {
+  let known = Recorded.folders()
+  mouse(.mouseMoved, CGPoint(x: 900, y: 300))
+  press(recordScreenKeys.code, recordScreenKeys.flags)
+  wait(2)
+  let before = processorTime()
+  wait(10)
+  let used = processorTime() - before
+  print("     processor for 10 s of the whole screen: \(used) s")
+  guard let item = statusItem(), let area = frame(item) else {
+    return check("the menu bar has the symbol", false)
+  }
+  // The first made click on the menu bar is lost, also on the symbols of the system.
+  for _ in 0..<3 where cards().isEmpty {
+    mouse(.mouseMoved, CGPoint(x: area.midX - 4, y: area.midY))
+    mouse(.leftMouseDown, center(area))
+    wait(0.15)
+    mouse(.leftMouseUp, center(area))
+    _ = waitFor(2) { !cards().isEmpty }
+  }
+  check("a click in the menu bar stops it", !cards().isEmpty)
+  wait(0.5)
+  let film = newest(besides: known)
+  let screen = CGDisplayBounds(CGMainDisplayID())
+  check(
+    "it is the whole screen", film?.size.width == screen.width, film?.summary ?? "none")
+  _ = film?.picture(at: 3, named: "record-screen-frame")
+  closeCards()
+}
+
+func windowRecording() {
+  let known = Recorded.folders()
+  overlayForRecording()
+  let point = CGPoint(x: 502, y: 350)
+  mouse(.mouseMoved, point)
+  mouse(.leftMouseDown, point)
+  mouse(.leftMouseUp, point)
+  wait(3)
+  press(recordKeys.code, recordKeys.flags)
+  check("a click records a window", waitFor { !cards().isEmpty } != nil)
+  let film = newest(besides: known)
+  let size = onMain { Stage.shared.window.frame.size }
+  check(
+    "in its size", abs((film?.size.width ?? 0) - size.width) < 2,
+    "\(film?.summary ?? "none") for \(size)")
+  _ = film?.picture(at: 1, named: "record-window-frame")
+}
+
+/// The windows with a recording, which have a toolbar and are not as wide as an editor.
+func filmWindows() -> [Shown] {
+  windows().filter { $0.layer == 0 && $0.frame.width >= 600 && $0.frame.height > 300 }
+}
+
+func trimming() {
+  guard !cards().isEmpty else { return check("there is a recording to trim", false) }
+  hoverCard()
+  key(kVK_Return, .maskCommand, down: true)
+  let opened = waitFor { !filmWindows().isEmpty }
+  key(kVK_Return, .maskCommand, down: false)
+  check("a recording opens to trim it", opened != nil, "ms: \(opened.map { Int($0) } ?? -1)")
+  wait(1.5)
+  _ = reference(nil, named: "trim-light")
+  press(kVK_RightArrow, .maskShift)
+  wait(0.3)
+  press(kVK_ANSI_I)
+  wait(0.3)
+  press(kVK_Space)
+  wait(0.7)
+  press(kVK_Space)
+  wait(0.3)
+  press(kVK_ANSI_O)
+  wait(0.5)
+  check("GIF can be chosen", pressControl("GIF"))
+  wait(0.5)
+  _ = reference(nil, named: "trim-gif")
+  appearance(isDark: true)
+  _ = reference(nil, named: "trim-dark")
+  appearance(isDark: false)
+  let begin = ContinuousClock.now
+  press(kVK_ANSI_C, .maskCommand)
+  check("Command C copies and closes", waitFor(60) { filmWindows().isEmpty } != nil)
+  let file = copiedFile()
+  let source = (file as CFURL?).flatMap { CGImageSourceCreateWithURL($0, nil) }
+  let count = source.map(CGImageSourceGetCount) ?? 0
+  check(
+    "the part is a GIF", file?.pathExtension == "gif" && count > 3 && count < 30,
+    "\(count) pictures, \(bytes(file)) bytes after \(ContinuousClock.now - begin)")
+  if let file {
+    try? FileManager.default.copyItem(at: file, to: pictures.appending(path: "part.gif"))
+  }
+  check(
+    "the program in use has the keyboard again", waitFor(3) { onMain { NSApp.isActive } } != nil)
+  overlayForRecording()
+  press(kVK_ANSI_G)
+  press(kVK_Escape)
+  _ = waitFor { overlays().isEmpty }
+}
+
+func run(_ command: String) {
+  let tool = try? Process.run(URL(filePath: "/bin/bash"), arguments: ["-c", command])
+  tool?.waitUntilExit()
+}
+
+/// The program is killed in the middle, as in a crash.
+func cutOff() {
+  let known = Recorded.folders()
+  overlayForRecording()
+  drag(from: filmed.origin, to: CGPoint(x: filmed.maxX, y: filmed.maxY))
+  _ = waitFor { !outlines(filmed).isEmpty }
+  wait(10)
+  run("pkill -9 -x nookshot")
+  wait(1)
+  let left = newest(besides: known)?.duration ?? 0
+  run("open /Applications/Nookshot.app")
+  check("a recording that was cut off comes back", waitFor(15) { !cards().isEmpty } != nil)
+  wait(1)
+  _ = reference(nil, named: "recovered")
+  check("up to its last seconds", left > 7, "\(left) of 10 s")
+  hoverCard()
+  press(kVK_ANSI_C, .maskCommand)
+  _ = waitFor(20) { cards().isEmpty }
+  let copy = copiedFile().flatMap(Recorded.init)
+  check("and can be used", abs((copy?.duration ?? 0) - left) < 0.2, copy?.summary ?? "none")
+}
+
+/// The history lies on a small disk that gets full in the middle.
+func fullDisk() {
+  let folder = historyFolder.path
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    mv "\(folder)" "\(folder).aside" && mkdir "\(folder)"
+    hdiutil create -quiet -size 900m -fs APFS -volname small "$RUNNER_TEMP/small.dmg"
+    hdiutil attach -quiet -nobrowse -mountpoint "\(folder)" "$RUNNER_TEMP/small.dmg"
+    df -m "\(folder)" | tail -1
+    open /Applications/Nookshot.app; sleep 4
+    """)
+  press(recordScreenKeys.code, recordScreenKeys.flags)
+  wait(4)
+  check("a recording runs on the small disk", cards().isEmpty && !Recorded.folders().isEmpty)
+  run(
+    "dd if=/dev/zero of=\"\(folder)/filler\" bs=1m count=450 2> /dev/null; df -m \"\(folder)\" | tail -1"
+  )
+  check("it ends before the disk is full", waitFor(10) { !cards().isEmpty } != nil)
+  wait(0.5)
+  _ = reference(nil, named: "disk-full")
+  let film = newest(besides: [])
+  check("and keeps everything", (film?.duration ?? 0) > 3, film?.summary ?? "none")
+  closeCards()
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    hdiutil detach -quiet -force "\(folder)"; rmdir "\(folder)"
+    mv "\(folder).aside" "\(folder)"
+    open /Applications/Nookshot.app; sleep 4
+    """)
+}

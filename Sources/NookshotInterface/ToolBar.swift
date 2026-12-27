@@ -10,7 +10,8 @@ final class ToolBar: NSObject, NSToolbarDelegate {
   private static let copy = NSToolbarItem.Identifier("copy")
   private static let groupNames = ["Selection", "Marks", "Hide", "Crop"]
 
-  let toolbar = NSToolbar(identifier: "editor")
+  let toolbar: NSToolbar
+  private let tools: [[Tool]]
   var choose: (Tool) -> Void = { _ in }
   var perform: (Canvas.Command) -> Void = { _ in }
   var file: () async -> URL? = { nil } { didSet { handle.file = file } }
@@ -18,10 +19,12 @@ final class ToolBar: NSObject, NSToolbarDelegate {
   private let groups: [NSSegmentedControl]
   private let handle = DragHandle()
 
-  override init() {
-    groups = Tool.groups.map { _ in NSSegmentedControl() }
+  init(_ name: String, tools: [[Tool]]) {
+    toolbar = NSToolbar(identifier: name)
+    self.tools = tools
+    groups = tools.map { _ in NSSegmentedControl() }
     super.init()
-    for (index, tools) in Tool.groups.enumerated() {
+    for (index, tools) in tools.enumerated() {
       build(groups[index], tools, name: Self.groupNames[index])
     }
     toolbar.displayMode = .iconOnly
@@ -45,18 +48,18 @@ final class ToolBar: NSObject, NSToolbarDelegate {
   }
 
   func show(_ tool: Tool) {
-    for (index, tools) in Tool.groups.enumerated() {
+    for (index, tools) in tools.enumerated() {
       groups[index].selectedSegment = tools.firstIndex(of: tool) ?? -1
     }
   }
 
   @objc private func toolChosen(_ sender: NSSegmentedControl) {
     guard let index = groups.firstIndex(of: sender),
-      Tool.groups[index].indices.contains(sender.selectedSegment)
+      tools[index].indices.contains(sender.selectedSegment)
     else {
       return
     }
-    choose(Tool.groups[index][sender.selectedSegment])
+    choose(tools[index][sender.selectedSegment])
   }
 
   @objc private func saveChosen() { perform(.save) }
@@ -68,7 +71,7 @@ final class ToolBar: NSObject, NSToolbarDelegate {
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    Tool.groups.indices.map(Self.identifier) + [.flexibleSpace, Self.drag, Self.save, Self.copy]
+    tools.indices.map(Self.identifier) + [.flexibleSpace, Self.drag, Self.save, Self.copy]
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -81,7 +84,7 @@ final class ToolBar: NSObject, NSToolbarDelegate {
   ) -> NSToolbarItem? {
     let item = NSToolbarItem(itemIdentifier: identifier)
     item.visibilityPriority = .high
-    if let index = Tool.groups.indices.first(where: { Self.identifier($0) == identifier }) {
+    if let index = tools.indices.first(where: { Self.identifier($0) == identifier }) {
       item.view = groups[index]
       item.label = Self.groupNames[index]
     } else if identifier == Self.drag {

@@ -217,6 +217,21 @@ struct Pixels: Equatable {
     self.bytes = bytes
   }
 
+  /// The first columns only.
+  func columns(_ count: Int) -> Pixels? {
+    guard count <= width else { return nil }
+    let rows = (0..<height).flatMap { row in
+      bytes[(row * width * 4)..<((row * width + count) * 4)]
+    }
+    return Pixels(width: count, height: height, bytes: rows)
+  }
+
+  private init(width: Int, height: Int, bytes: [UInt8]) {
+    self.width = width
+    self.height = height
+    self.bytes = bytes
+  }
+
   /// The share of pixels that differ by more than `steps`, below the first `skip` rows.
   func difference(to other: Pixels, skippingRows skip: Int = 0, steps: Int = 2) -> Double {
     guard width == other.width, height == other.height else { return 1 }
@@ -600,6 +615,7 @@ func scenario() {
   check("the clipboard has one item", NSPasteboard.general.pasteboardItems?.count == 1)
 
   editing(area)
+  recording()
 
   // The preview stays out of the next picture.
   press(areaKeys.code, areaKeys.flags)

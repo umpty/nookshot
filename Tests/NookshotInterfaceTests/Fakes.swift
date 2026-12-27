@@ -1,6 +1,8 @@
 import AppKit
+import CoreMedia
 import Foundation
 import NookshotCore
+import NookshotFilm
 import NookshotInterface
 import Testing
 
@@ -39,6 +41,76 @@ final class FakeScreen: ScreenSource {
     if goneWindows.contains(window.id) { throw Failure() }
     takenShadows.append(shadow)
     return try Pictures.desktop(size: window.frame.size, scale: 2)
+  }
+}
+
+/// Films a made desktop, without sound. Its time only goes on when it is told to.
+@MainActor
+final class FakeCamera: FilmCamera {
+  var isMicrophoneAllowed: Bool?
+  var givesMicrophone = true
+  var fails = false
+  var space: Int64 = .max
+  private(set) var askedForMicrophone = 0
+  private(set) var orders: [FilmOrder] = []
+  private(set) var isRunning = false
+  private(set) var seconds = 1000.0
+  private var writer: FilmWriter?
+  private var ended: @Sendable (FilmProblem?) -> Void = { _ in }
+
+  struct Failure: Error {}
+
+  var now: CMTime { CMTime(seconds: seconds, preferredTimescale: 600) }
+
+  func askForMicrophone() async -> Bool {
+    askedForMicrophone += 1
+    isMicrophoneAllowed = givesMicrophone
+    return givesMicrophone
+  }
+
+  func start(
+    _ order: FilmOrder, into writer: FilmWriter, ended: @escaping @Sendable (FilmProblem?) -> Void
+  ) async throws {
+    if fails { throw Failure() }
+    orders.append(order)
+    self.writer = writer
+    self.ended = ended
+    isRunning = true
+  }
+
+  func stop() async { isRunning = false }
+  func freeSpace(at file: URL) -> Int64 { space }
+  func breakDown() { ended(.failed) }
+
+  /// Lets `time` seconds go by, with ten frames in each.
+  func film(_ time: Double) async throws {
+    let size = try #require(orders.last).size
+    for _ in 0..<Int(time * 10) {
+      let picture = try Pictures.desktop(size: size, scale: 1)
+      let context = CIContext(options: [.useSoftwareRenderer: true])
+      let dot = CIImage(color: .red).cropped(
+        to: CGRect(
+          x: (seconds * 100).truncatingRemainder(dividingBy: 200), y: 10, width: 20, height: 20))
+      var made: CVPixelBuffer?
+      // SAFETY: the pointer is only used during the call.
+      unsafe CVPixelBufferCreate(
+        nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA,
+        [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()] as CFDictionary, &made)
+      let buffer = try #require(made)
+      let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+      CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, space, .shouldPropagate)
+      context.render(
+        dot.composited(over: CIImage(cgImage: picture.image)), to: buffer,
+        bounds: CGRect(origin: .zero, size: size), colorSpace: space)
+      writer?.add(
+        FilmSample(
+          try CMSampleBuffer(
+            imageBuffer: buffer, formatDescription: CMVideoFormatDescription(imageBuffer: buffer),
+            sampleTiming: CMSampleTimingInfo(
+              duration: .invalid, presentationTimeStamp: now, decodeTimeStamp: .invalid))))
+      seconds += 0.1
+      try await Task.sleep(for: .milliseconds(10))
+    }
   }
 }
 
@@ -83,9 +155,15 @@ final class FakeHotKeys: HotKeys {
 final class FakeClipboard: Clipboard {
   var works = true
   var written: [Data] = []
+  var files: [URL] = []
 
   func write(png: Data) -> Bool {
     if works { written.append(png) }
+    return works
+  }
+
+  func write(file: URL) -> Bool {
+    if works { files.append(file) }
     return works
   }
 }
@@ -114,6 +192,7 @@ final class MemoryStorage: PreferencesStorage {
 @MainActor
 final class Bench {
   let screen = FakeScreen()
+  let camera = FakeCamera()
   let hotKeys = FakeHotKeys()
   let clipboard = FakeClipboard()
   let store: PreferencesStore
@@ -122,6 +201,8 @@ final class Bench {
   let previews: Previews
   let captures: Captures
   let capturer: Capturer
+  let films: Films
+  let recorder: Recorder
   private(set) var presented: [NSWindow] = []
   let folder: URL
   private(set) var complaints = 0
@@ -140,9 +221,19 @@ final class Bench {
     captures = Captures(
       clipboard: clipboard, store: store, history: history, previews: previews,
       files: folder.appending(path: "Files"), present: { relay.present($0) })
+    films = Films(
+      clipboard: clipboard, store: store, history: history, previews: previews,
+      files: folder.appending(path: "Files"), present: { relay.present($0) })
+    recorder = Recorder(
+      screen: screen, camera: camera, store: store, overlay: overlay, history: history,
+      films: films, place: { _ in })
     capturer = Capturer(screen: screen, store: store, overlay: overlay, captures: captures)
     relay.present = { [weak self] in self?.presented.append($0) }
     captures.complain = { [weak self] in self?.complaints += 1 }
+    films.complain = { [weak self] in self?.complaints += 1 }
+    recorder.complain = { [weak self] in self?.complaints += 1 }
+    recorder.now = { Date(timeIntervalSince1970: 1_000_000_000) }
+    recorder.frontApplication = { "Notes" }
     capturer.now = { Date(timeIntervalSince1970: 1_000_000_000) }
     capturer.frontApplication = { "Notes" }
     capturer.complain = { [weak self] in self?.complaints += 1 }

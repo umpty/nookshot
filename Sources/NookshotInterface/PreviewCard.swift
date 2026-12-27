@@ -47,6 +47,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
 
   private let picture = CALayer()
   private let scrim = CALayer()
+  private let duration = CATextLayer()
   private let message = CATextLayer()
   private let messageBackground = CALayer()
   private let controls = NSView()
@@ -67,9 +68,10 @@ package final class PreviewCard: NSView, NSDraggingSource {
   var file: () -> URL? = { nil }
   var dropped: (NSDragOperation) -> Void = { _ in }
 
-  /// `keys` are the labels of the shortcuts that work on this card.
+  /// `keys` are the labels of the shortcuts that work on this card. A recording has a `duration` in seconds.
   package init(
-    size: CGSize, thumbnail: Bitmap, stack: PreviewStack, keys: [CardAction: String] = [:]
+    size: CGSize, thumbnail: Bitmap, duration: Double? = nil, stack: PreviewStack,
+    keys: [CardAction: String] = [:]
   ) {
     self.stack = stack
     self.keys = keys
@@ -86,6 +88,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
     picture.contentsScale = thumbnail.scale
     picture.frame = bounds
     layer?.addSublayer(picture)
+    if let duration { show(duration: duration) }
     controls.frame = bounds
     controls.wantsLayer = true
     controls.isHidden = true
@@ -98,7 +101,8 @@ package final class PreviewCard: NSView, NSDraggingSource {
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(
-      "Screenshot, \(Int(thumbnail.points.width)) by \(Int(thumbnail.points.height)) points")
+      duration.map { "Recording, \($0.clock)" }
+        ?? "Screenshot, \(Int(thumbnail.points.width)) by \(Int(thumbnail.points.height)) points")
   }
 
   @available(*, unavailable)
@@ -139,6 +143,31 @@ package final class PreviewCard: NSView, NSDraggingSource {
     delete.setFrameOrigin(CGPoint(x: bounds.width - Theme.Space.small - Theme.Size.icon, y: top))
   }
 
+  private func show(duration seconds: Double) {
+    let text = "▶︎ \(seconds.clock)"
+    let font = Theme.Face.figures
+    let size = (text as NSString).size(withAttributes: [.font: font])
+    let whole = CGSize(
+      width: size.width.rounded(.up) + 2 * Theme.Space.small,
+      height: size.height.rounded(.up) + Theme.Space.tiny)
+    let tag = CALayer()
+    tag.backgroundColor = Theme.OnPicture.tag.cgColor
+    tag.cornerRadius = Theme.Radius.small
+    tag.frame = CGRect(
+      origin: CGPoint(x: bounds.width - whole.width - Theme.Space.small, y: Theme.Space.small),
+      size: whole)
+    duration.string = text
+    duration.font = font
+    duration.fontSize = font.pointSize
+    duration.alignmentMode = .center
+    duration.foregroundColor = Theme.OnPicture.tagText.cgColor
+    duration.contentsScale = 2
+    duration.frame = CGRect(
+      x: 0, y: Theme.Space.tiny / 2, width: whole.width, height: size.height.rounded(.up))
+    tag.addSublayer(duration)
+    layer?.addSublayer(tag)
+  }
+
   private func buildMessage() {
     let font = Theme.Face.label
     message.font = font
@@ -155,6 +184,9 @@ package final class PreviewCard: NSView, NSDraggingSource {
     banner.layer?.addSublayer(messageBackground)
     addSubview(banner)
   }
+
+  /// Takes back what the card said.
+  package func clearMessage() { messageBackground.isHidden = true }
 
   /// Says what happened, over the picture.
   package func show(message text: String, isProblem: Bool) {

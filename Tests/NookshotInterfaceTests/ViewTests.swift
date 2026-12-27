@@ -219,11 +219,21 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
     }
   }
 
+  /// Has no file and does nothing.
+  private final class Nobody: PreviewOwner {
+    func act(_ action: CardAction, on id: UUID) {}
+    func file(of id: UUID) -> URL? { nil }
+    func previewClosed(_ id: UUID) {}
+  }
+
   @Test func dragToTheEdgeClosesAndDragWithoutAFileDoesNothing() async throws {
     try await withBench { bench in
-      await bench.capturer.take(.screen)
+      let nobody = Nobody()
+      bench.previews.show(
+        id: UUID(),
+        thumbnail: try Pictures.desktop(size: CGSize(width: 240, height: 160), scale: 2),
+        on: 1, owner: nobody)
       let card = try #require(bench.previews.entries.first?.card)
-      bench.previews.file = { _ in nil }
       card.mouseDown(with: try mouse(.leftMouseDown, 100, 20))
       card.mouseDragged(with: try mouse(.leftMouseDragged, 102, 20))
       card.mouseDragged(with: try mouse(.leftMouseDragged, 140, 60))
@@ -544,8 +554,12 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       menu.showSettings = { pages.append($0) }
       #expect(menu.menu.item(at: 0)?.subtitle == "Used by another application")
       #expect(menu.menu.item(at: 1)?.keyEquivalent == "5")
-      for index in Action.allCases.indices { try choose(menu.menu.item(at: index)) }
+      for action in Action.allCases { try choose(menu.menu.item(withTitle: action.label)) }
       #expect(taken == Action.allCases)
+      menu.isRecording = true
+      menu.menuNeedsUpdate(menu.menu)
+      try choose(menu.menu.item(withTitle: "Stop Recording"))
+      #expect(taken.last == .record && menu.menu.item(withTitle: "Record Screen") == nil)
       let recent = try #require(menu.menu.item(withTitle: "Recent")?.submenu)
       try choose(recent.item(at: 0))
       #expect(reopened == [entry])

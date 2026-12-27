@@ -8,6 +8,7 @@ import Testing
 @MainActor
 private final class Desk {
   let screen = FakeScreen()
+  let camera = FakeCamera()
   let hotKeys = FakeHotKeys()
   let clipboard = FakeClipboard()
   let folder: URL
@@ -21,7 +22,7 @@ private final class Desk {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     let relay = Relay()
     var around = Surroundings(
-      screen: screen, hotKeys: hotKeys, clipboard: clipboard, login: FakeLogin(),
+      screen: screen, camera: camera, hotKeys: hotKeys, clipboard: clipboard, login: FakeLogin(),
       defaults: MemoryStorage(),
       support: folder.appending(path: "Support"),
       caches: folder.appending(path: "Caches"), character: { _ in nil }, reopen: { relay.reopen() })

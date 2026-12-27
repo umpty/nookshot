@@ -12,7 +12,9 @@ package final class OverlayView: NSView {
   private let crosshairEdge = CAShapeLayer()
   private let sizeText = CATextLayer()
   private let sizeBackground = CALayer()
+  private var filmBar: FilmBar?
   var input: (TargetSelector.Input) -> Void = { _ in }
+  var choose: (FilmChoice) -> Void = { _ in }
 
   package init(display: Display, picture: Bitmap) {
     self.display = display
@@ -64,12 +66,28 @@ package final class OverlayView: NSView {
     sizeBackground.addSublayer(sizeText)
   }
 
+  /// Shows how a recording will be made.
+  func show(_ film: FilmOptions) {
+    let bar = filmBar ?? FilmBar { [weak self] in self?.choose($0) }
+    if filmBar == nil {
+      bar.setFrameOrigin(
+        CGPoint(
+          x: ((bounds.width - bar.frame.width) / 2).rounded(),
+          y: bounds.height - bar.frame.height - Theme.Space.bottom))
+      addSubview(bar)
+      filmBar = bar
+      setAccessibilityRole(.group)
+    }
+    bar.show(film)
+  }
+
   /// Shows the state of `selector`.
   package func show(_ selector: TargetSelector) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     let here = selector.display.id == display.id
+    filmBar?.isHidden = !here || selector.selection != nil
     let selection = here ? selector.selection.map(local) : nil
     let window = selector.selection == nil && selector.mode == .window ? selector.window : nil
     showSelection(selection)
@@ -198,7 +216,10 @@ package final class OverlayView: NSView {
     case 124: input(.nudge(CGVector(dx: step, dy: 0)))
     case 125: input(.nudge(CGVector(dx: 0, dy: step)))
     case 126: input(.nudge(CGVector(dx: 0, dy: -step)))
-    default: break
+    default:
+      if let choice = FilmChoice(key: event.charactersIgnoringModifiers ?? ""), !event.isARepeat {
+        choose(choice)
+      }
     }
   }
 

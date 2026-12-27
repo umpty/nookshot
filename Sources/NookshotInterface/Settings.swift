@@ -102,12 +102,14 @@ package enum SettingsPage: String, CaseIterable, Sendable {
   case general = "General"
   case shortcuts = "Shortcuts"
   case files = "Files"
+  case recording = "Recording"
 
   package var symbol: String {
     switch self {
     case .general: "gearshape"
     case .shortcuts: "command"
     case .files: "folder"
+    case .recording: "record.circle"
     }
   }
 }
@@ -127,6 +129,7 @@ package struct SettingsView: View {
       case .general: general
       case .shortcuts: shortcuts
       case .files: files
+      case .recording: recording
       }
     }
     .formStyle(.grouped)
@@ -181,6 +184,46 @@ package struct SettingsView: View {
         }
       }
     }
+  }
+
+  @ViewBuilder private var recording: some View {
+    Section {
+      Picker("Format", selection: model.binding(\.film.format)) {
+        Text("MP4").tag(FilmFormat.mp4)
+        Text("GIF").tag(FilmFormat.gif)
+      }
+      if model.preferences.film.format == .mp4 {
+        Picker("Codec", selection: model.binding(\.film.codec)) {
+          Text("H.264").tag(FilmCodec.h264)
+          Text("HEVC").tag(FilmCodec.hevc)
+        }
+      } else {
+        Picker("Width", selection: model.binding(\.film.gifWidth)) {
+          ForEach(gifWidths, id: \.self) { width in
+            Text(width == 0 ? "As on screen" : "\(width) px").tag(width)
+          }
+        }
+      }
+      Picker("Frames per second", selection: model.binding(\.film.framesPerSecond)) {
+        ForEach(frameRates, id: \.self) { rate in Text("\(rate)").tag(rate) }
+      }
+    }
+    Section {
+      Toggle("System sound", isOn: model.binding(\.film.systemSound))
+        .disabled(model.preferences.film.format == .gif)
+      Toggle("Microphone", isOn: model.binding(\.film.microphone))
+        .disabled(model.preferences.film.format == .gif)
+      Toggle("Pointer", isOn: model.binding(\.film.pointer))
+      Toggle("Clicks", isOn: model.binding(\.film.clicks))
+    }
+  }
+
+  private var gifWidths: [Int] {
+    Set(FilmOptions.gifWidths + [model.preferences.film.gifWidth]).subtracting([0]).sorted() + [0]
+  }
+
+  private var frameRates: [Int] {
+    Set(FilmOptions.rates + [model.preferences.film.framesPerSecond]).sorted()
   }
 
   @ViewBuilder private var files: some View {

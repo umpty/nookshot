@@ -24,6 +24,8 @@
   <string>15.0</string>
   <key>LSUIElement</key>
   <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Nookshot records the microphone when you switch it on for a recording.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>

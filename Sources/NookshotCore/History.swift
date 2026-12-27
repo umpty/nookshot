@@ -25,12 +25,29 @@ package actor History {
     package let id: UUID
     package let date: Date
     package let application: String?
+    /// What is known about a recording. Nothing for a picture.
+    package let film: FilmFacts?
 
-    package init(id: UUID, date: Date, application: String?) {
+    package init(id: UUID, date: Date, application: String?, film: FilmFacts? = nil) {
       self.id = id
       self.date = date
       self.application = application
+      self.film = film
     }
+  }
+
+  package struct FilmFacts: Sendable, Codable, Equatable {
+    /// Its length in seconds. Missing as long as the recording goes on, and after it was cut off.
+    package let duration: Double?
+
+    package init(duration: Double?) { self.duration = duration }
+  }
+
+  /// The part of a recording that is wanted, in seconds.
+  private struct Cut: Codable {
+    var version = 1
+    let start: Double
+    let end: Double
   }
 
   private struct Record: Codable {
@@ -42,11 +59,14 @@ package actor History {
   private static let pictureName = "picture.png"
   private static let recordName = "capture.json"
   private static let drawingName = "drawing.json"
+  private static let filmName = "recording.mov"
+  private static let cutName = "cut.json"
   private static let ownerOnly = [FileAttributeKey.posixPermissions: 0o700]
 
   private let root: URL
   private var limit: Int
   private var known: [Entry]?
+  private var held: Set<UUID> = []
 
   package init(root: URL, limit: Int) {
     self.root = root
@@ -81,8 +101,7 @@ package actor History {
       at: folder, withIntermediateDirectories: true, attributes: Self.ownerOnly)
     do {
       try capture.picture.encoded(as: .png).write(to: folder.appending(path: Self.pictureName))
-      try JSONEncoder().encode(Record(entry: entry)).write(
-        to: folder.appending(path: Self.recordName), options: .atomic)
+      try write(entry)
     } catch {
       try? FileManager.default.removeItem(at: folder)
       throw error
@@ -90,6 +109,73 @@ package actor History {
     known = [entry] + before.filter { $0.id != entry.id }
     prune()
   }
+
+  private func write(_ entry: Entry) throws {
+    try JSONEncoder().encode(Record(entry: entry)).write(
+      to: folder(of: entry.id).appending(path: Self.recordName), options: .atomic)
+  }
+
+  // MARK: Recordings
+
+  /// Makes room for a recording, and returns where it is written while it is made. It is held until it is released.
+  package func beginFilm(_ id: UUID, date: Date, application: String?) throws -> URL {
+    let entry = Entry(
+      id: id, date: date, application: application, film: FilmFacts(duration: nil))
+    let before = entries
+    try FileManager.default.createDirectory(
+      at: folder(of: id), withIntermediateDirectories: true, attributes: Self.ownerOnly)
+    try write(entry)
+    held.insert(id)
+    known = [entry] + before
+    return filmFile(of: id)
+  }
+
+  /// Remembers that a recording has its whole length. When that cannot be written, it is recovered at the next start.
+  package func completeFilm(_ id: UUID, duration: Double) -> Entry? {
+    guard let old = entries.first(where: { $0.id == id }) else { return nil }
+    let entry = Entry(
+      id: id, date: old.date, application: old.application, film: FilmFacts(duration: duration))
+    known = entries.map { $0.id == id ? entry : $0 }
+    try? write(entry)
+    prune()
+    return entry
+  }
+
+  /// Recordings that were cut off, by a crash for example.
+  package var unfinishedFilms: [Entry] {
+    entries.filter { $0.film != nil && $0.film?.duration == nil && !held.contains($0.id) }
+  }
+
+  package func filmFile(of id: UUID) -> URL { folder(of: id).appending(path: Self.filmName) }
+
+  /// Keeps an entry over the limit, because it is in use.
+  package func hold(_ id: UUID) { held.insert(id) }
+
+  package func release(_ id: UUID) {
+    held.remove(id)
+    prune()
+  }
+
+  /// The part of a recording that is wanted. All of it, when none was chosen or it cannot be read.
+  package func range(of id: UUID, duration: Double) -> FilmRange {
+    var range = FilmRange(duration: duration)
+    let file = folder(of: id).appending(path: Self.cutName)
+    if let data = try? Data(contentsOf: file),
+      let cut = try? JSONDecoder().decode(Cut.self, from: data),
+      cut.version == Self.version
+    {
+      range.setEnd(cut.end)
+      range.setStart(cut.start)
+    }
+    return range
+  }
+
+  package func set(_ range: FilmRange, for id: UUID) throws {
+    try JSONEncoder().encode(Cut(start: range.start, end: range.end)).write(
+      to: folder(of: id).appending(path: Self.cutName), options: .atomic)
+  }
+
+  // MARK: Pictures
 
   package func picture(of id: UUID) throws -> Bitmap {
     try Bitmap.decoded(Data(contentsOf: folder(of: id).appending(path: Self.pictureName)))
@@ -119,6 +205,7 @@ package actor History {
     if FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
       try FileManager.default.removeItem(at: folder)
     }
+    held.remove(id)
     known = entries.filter { $0.id != id }
   }
 
@@ -131,7 +218,9 @@ package actor History {
     let all = entries
     var kept = Array(all.prefix(limit))
     for entry in all.dropFirst(limit)
-    where (try? FileManager.default.removeItem(at: folder(of: entry.id))) == nil {
+    where held.contains(entry.id)
+      || (try? FileManager.default.removeItem(at: folder(of: entry.id))) == nil
+    {
       kept.append(entry)
     }
     known = kept

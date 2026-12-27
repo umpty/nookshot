@@ -80,6 +80,11 @@ package enum Action: String, Sendable, CaseIterable, Codable, CodingKeyRepresent
   case window
   case screen
   case repeatArea
+  case record
+  case recordScreen
+
+  /// Takes something that moves. Pressed again, it stops.
+  package var isRecording: Bool { self == .record || self == .recordScreen }
 }
 
 package enum ShortcutProblem: Error, Sendable, Equatable {
@@ -95,5 +100,7 @@ extension [Action: Shortcut] {
     .window: Shortcut(keyCode: 23, character: "5", modifiers: [.control, .command]),
     .screen: Shortcut(keyCode: 20, character: "3", modifiers: [.control, .command]),
     .repeatArea: Shortcut(keyCode: 19, character: "2", modifiers: [.control, .command]),
+    .record: Shortcut(keyCode: 22, character: "6", modifiers: [.control, .command]),
+    .recordScreen: Shortcut(keyCode: 26, character: "7", modifiers: [.control, .command]),
   ]
 }

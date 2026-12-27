@@ -6,6 +6,7 @@ package import NookshotCore
 @MainActor
 package struct Surroundings {
   package let screen: any ScreenSource
+  package let camera: any FilmCamera
   package let hotKeys: any HotKeys
   package let clipboard: any Clipboard
   package let login: any LoginItem
@@ -23,14 +24,18 @@ package struct Surroundings {
   package var present: (NSWindow) -> Void = { $0.present() }
   /// While an editor is open the application can be reached like any other.
   package var setInDock: (Bool) -> Void = { _ in }
+  /// Asks what to do when the microphone may not be used.
+  package var askAboutMicrophone: () async -> Recorder.MicrophoneChoice = { .cancel }
 
   package init(
-    screen: any ScreenSource, hotKeys: any HotKeys, clipboard: any Clipboard, login: any LoginItem,
-    defaults: any PreferencesStorage, support: URL, caches: URL,
+    screen: any ScreenSource, camera: any FilmCamera, hotKeys: any HotKeys,
+    clipboard: any Clipboard, login: any LoginItem, defaults: any PreferencesStorage, support: URL,
+    caches: URL,
     character: @escaping (UInt16) -> String?,
     reopen: @escaping @MainActor () -> Void
   ) {
     self.screen = screen
+    self.camera = camera
     self.hotKeys = hotKeys
     self.clipboard = clipboard
     self.login = login
@@ -56,6 +61,8 @@ package final class Application {
   package let previews: Previews
   package let settings: SettingsWindow
   package let captures: Captures
+  package let films: Films
+  package let recorder: Recorder
   private let around: Surroundings
   private let shortcuts: Shortcuts
   private let capturer: Capturer
@@ -78,6 +85,12 @@ package final class Application {
       clipboard: around.clipboard, store: store, history: history, previews: previews,
       files: dragFolder,
       present: around.present)
+    films = Films(
+      clipboard: around.clipboard, store: store, history: history, previews: previews,
+      files: dragFolder, present: around.present)
+    recorder = Recorder(
+      screen: around.screen, camera: around.camera, store: store, overlay: overlay,
+      history: history, films: films, place: around.place)
     capturer = Capturer(screen: around.screen, store: store, overlay: overlay, captures: captures)
     menu = MainMenu(store: store, shortcuts: shortcuts)
     settings = SettingsWindow(
@@ -89,6 +102,13 @@ package final class Application {
     connect()
   }
 
+  /// Called every second with how long the recording is, and with nothing when it ends.
+  package var recordingChanged: (Double?) -> Void = { _ in }
+
+  private func showInDock() {
+    around.setInDock(!captures.editors.isEmpty || !films.windows.isEmpty)
+  }
+
   private func connect() {
     shortcuts.pressed = { [weak self] in self?.take($0) }
     menu.take = { [weak self] in self?.take($0) }
@@ -97,9 +117,15 @@ package final class Application {
     capturer.needsPermission = { [weak self] in self?.showPermission() }
     capturer.playSound = { NSSound(contentsOfFile: Self.captureSound, byReference: true)?.play() }
     captures.historyChanged = { [weak self] in Task { await self?.refreshRecent() } }
-    captures.editorsChanged = { [weak self] in
+    films.historyChanged = { [weak self] in Task { await self?.refreshRecent() } }
+    captures.editorsChanged = { [weak self] in self?.showInDock() }
+    films.windowsChanged = { [weak self] in self?.showInDock() }
+    recorder.needsPermission = { [weak self] in self?.showPermission() }
+    recorder.askAboutMicrophone = around.askAboutMicrophone
+    recorder.changed = { [weak self] in
       guard let self else { return }
-      around.setInDock(!captures.editors.isEmpty)
+      menu.isRecording = recorder.isRecording
+      recordingChanged(recorder.elapsed)
     }
     previews.changed = { [weak screen = around.screen] in screen?.ownWindowsChanged() }
     store.changed = { [weak self] in self?.apply($0) }
@@ -114,8 +140,17 @@ package final class Application {
       showPermission()
     }
     dragFolder.removeContents(olderThan: Self.oldestDragFile)
+    await history.keep(store.current.historyLimit)
     await refreshRecent()
   }
+
+  /// Brings back what an earlier run of the application did not finish. No other copy may be running.
+  package func recover() async {
+    await recorder.recover()
+    await refreshRecent()
+  }
+
+  package func stopRecording() { Task { await recorder.stop() } }
 
   /// Somebody opened the application while it was running.
   package func openedAgain() {
@@ -133,6 +168,7 @@ package final class Application {
   package func isLast(_ closing: NSWindow) -> Bool {
     let windows =
       [settings.window, permissionWindow.window] + captures.editors.values.map(\.window)
+      + films.windows.values.map(\.window)
     return windows.allSatisfy { $0 === closing || !$0.isVisible }
   }
 
@@ -140,13 +176,21 @@ package final class Application {
   package func mayEnd() -> Bool { captures.mayEnd() }
 
   /// Returns when everything is on disk.
-  package func settle() async { await captures.settle() }
+  package func settle() async {
+    await recorder.stop()
+    await films.settle()
+    await captures.settle()
+  }
 
   private func open(_ entry: History.Entry) {
     let pointer = around.screen.pointer
     let displays = around.screen.displays
     let display = displays.first { $0.frame.contains(pointer) } ?? displays.first
-    Task { await captures.open(entry, on: display?.id ?? 0) }
+    let place = display?.id ?? 0
+    Task {
+      entry.film == nil
+        ? await captures.open(entry, on: place) : await films.open(entry, on: place)
+    }
   }
 
   private func showSettings(_ page: SettingsPage) {
@@ -161,7 +205,7 @@ package final class Application {
   }
 
   private func take(_ action: Action) {
-    Task { await capturer.take(action) }
+    Task { action.isRecording ? await recorder.toggle(action) : await capturer.take(action) }
   }
 
   private func refreshRecent() async { menu.setRecent(await history.entries) }
