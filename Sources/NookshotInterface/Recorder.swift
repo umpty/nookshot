@@ -264,6 +264,7 @@ package final class Recorder {
       frame: ScreenSpace.appKit(area.insetBy(dx: -line, dy: -line)), level: Theme.Layer.preview,
       takesKeys: false)
     panel.ignoresMouseEvents = true
+    panel.hasShadow = false
     let view = NSView()
     view.wantsLayer = true
     view.layer?.borderWidth = line

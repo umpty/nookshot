@@ -77,6 +77,15 @@ There is no other kind of blur, so no setting has to be found first. The tests d
 
 The original stays in the history, so that a mark can be moved later. It never leaves the Mac by itself, and Delete removes both.
 
+## Recording
+
+- **Nothing is lost.** AVFoundation writes a movie whose index comes last, so a crash leaves a file that nothing can open. In fragments, each two seconds can be read without what follows. Tried on a disk of 12 MB: it was full after 9.75 seconds, and 8.5 of them could be played. The file is a QuickTime movie while it grows, and an MP4 with its index in front when it is passed on.
+- **`SCRecordingOutput` is not used.** The system can write the file itself since macOS 15, but mixes system sound and microphone only from macOS 27 on, and gives no way to fill the time while nothing moves.
+- **The GIF encoder is our own**, about 400 lines. The one with the best pictures, gifski, is under the AGPL. ImageIO, which comes with macOS, stores whole pictures: for a film with noise in it, its file was three times as large as ours. Ours chooses 256 colours for the whole film, spreads the rest with a fixed pattern that does not flicker, and stores only what changed.
+- **15 frames per second for a GIF**, because browsers slow down anything above 50, and what people show in one is rarely faster.
+- **30 frames per second for a movie**, 60 as a choice. A screen only sends frames when something changes, so a recording of a page that is read is small either way.
+- **sRGB is written into the file** as what it is. Most programs write the curve of television in its place, and QuickTime then shows the colours too light.
+
 ## Signature
 
 macOS ties the permission to record the screen to the signature of the program. There is no Apple developer membership, so the disk image is signed ad hoc for now. What that means was tried on workers with macOS 26.7 and 27.0, with two builds of a small program that only differ in one line:
@@ -130,6 +139,6 @@ In [architecture.md](architecture.md#threats).
 
 - The live tests pass on macOS 15, 26 and 27 with the packaged application.
 - Text under blur or pixelation cannot be brought back from an exported file, shown by a test that tries to. Done.
-- A recording that is killed can be played up to the last seconds.
+- A recording that is killed can be played up to the last seconds. Done.
 - A person used it for a day in place of another program, with two displays of different density, in a full screen space and with Stage Manager.
 - Every preference is documented and does what it says.
