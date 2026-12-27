@@ -651,6 +651,13 @@ func takenOver() {
   check("the recording is whole", (film?.duration ?? 0) > 3.5, film?.summary ?? "none")
   run("pkill -9 -x nookshot; sleep 1; open /Applications/nookshot.app; sleep 5")
   check("both survive a crash", cards().count == 2)
+  // Without a history they would be gone for good.
+  let isAsked = chooseInMenu("Close All") && waitFor(5, hasKeyboard) != nil
+  _ = reference(nil, named: "close-all-question")
+  check("a question from the menu has the keyboard", isAsked)
+  press(kVK_Escape)
+  wait(1)
+  check("Escape keeps them all", cards().count == 2, "\(cards().count) are there")
   closeCards()
   wait(2)
   let left = (try? FileManager.default.contentsOfDirectory(atPath: historyFolder.path)) ?? []
