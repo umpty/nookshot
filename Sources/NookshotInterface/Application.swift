@@ -26,6 +26,8 @@ package struct Surroundings {
   package var setInDock: (Bool) -> Void = { _ in }
   /// Asks what to do when the microphone may not be used.
   package var askAboutMicrophone: () async -> Recorder.MicrophoneChoice = { .cancel }
+  /// Says something in a window of its own.
+  package var tell: (String) -> Void = { _ in }
 
   package init(
     screen: any ScreenSource, camera: any FilmCamera, hotKeys: any HotKeys,
@@ -122,6 +124,7 @@ package final class Application {
     films.windowsChanged = { [weak self] in self?.showInDock() }
     recorder.needsPermission = { [weak self] in self?.showPermission() }
     recorder.askAboutMicrophone = around.askAboutMicrophone
+    recorder.tell = around.tell
     recorder.changed = { [weak self] in
       guard let self else { return }
       recordingChanged(recorder.elapsed)

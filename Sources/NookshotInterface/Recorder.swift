@@ -50,7 +50,8 @@ package final class Recorder {
 
   package var changed: () -> Void = {}
   package var needsPermission: () -> Void = {}
-  package var complain: () -> Void = { NSSound.beep() }
+  /// Says why there is no recording.
+  package var tell: (String) -> Void = { _ in }
   package var now: () -> Date = { Date() }
   package var frontApplication: () -> String? = {
     NSWorkspace.shared.frontmostApplication?.localizedName
@@ -87,10 +88,15 @@ package final class Recorder {
         action == .record
         ? try await choose(application) : displayUnderPointer.map { whole($0, application) }
       guard let target, let options = await optionsWithMicrophone() else { return }
+      guard await hasSpace() else { return tell("Disk full") }
       try await start(target, options)
     } catch {
-      screen.isAllowed ? complain() : needsPermission()
+      screen.isAllowed ? tell("Recording did not start") : needsPermission()
     }
+  }
+
+  private func hasSpace() async -> Bool {
+    camera.freeSpace(at: await history.root) >= Self.leastSpace
   }
 
   // MARK: Target
@@ -230,19 +236,25 @@ package final class Recorder {
     let message = problem.map {
       Films.Message($0 == .diskFull ? "Disk full" : "Stopped early", isProblem: true)
     }
-    await handOn(id, on: run.display, saying: message)
+    guard problem != .noFrame else {
+      try? await history.remove(id)
+      return tell("Nothing was recorded")
+    }
+    if !(await handOn(id, on: run.display, saying: message)) { tell("Recording cannot be read") }
   }
 
+  /// Returns whether there is a film. What cannot be read stays where it is, because it may be read by something else.
   private func handOn(_ id: UUID, on display: CGDirectDisplayID, saying message: Films.Message?)
-    async
+    async -> Bool
   {
     guard let film = try? await Film(history.filmFile(of: id)),
       let entry = await history.completeFilm(id, duration: film.duration)
     else {
-      try? await history.remove(id)
-      return complain()
+      await history.release(id)
+      return false
     }
     await films.receive(entry, film, on: display, saying: message)
+    return true
   }
 
   /// Brings back recordings that were cut off, by a crash for example.
@@ -250,7 +262,7 @@ package final class Recorder {
     guard run == nil, let display = displayUnderPointer else { return }
     for entry in await history.unfinishedFilms {
       await history.hold(entry.id)
-      await handOn(
+      _ = await handOn(
         entry.id, on: display.id, saying: Films.Message("Recovered", isProblem: false))
     }
   }

@@ -28,7 +28,12 @@ package final class SystemCamera: FilmCamera {
   package func askForMicrophone() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
 
   package func freeSpace(at file: URL) -> Int64 {
-    let values = try? file.deletingLastPathComponent().resourceValues(
+    // The folder may not be there yet.
+    var place = file
+    while !FileManager.default.fileExists(atPath: place.path(percentEncoded: false)),
+      place.pathComponents.count > 1
+    { place.deleteLastPathComponent() }
+    let values = try? place.resourceValues(
       forKeys: [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
     guard let values else { return .max }
     // The second includes what the system would clear away, but is missing on some volumes.

@@ -206,6 +206,7 @@ final class Bench {
   private(set) var presented: [NSWindow] = []
   let folder: URL
   private(set) var complaints = 0
+  private(set) var told: [String] = []
 
   init() throws {
     folder = FileManager.default.temporaryDirectory.appending(path: "nookshot-\(UUID().uuidString)")
@@ -231,7 +232,7 @@ final class Bench {
     relay.present = { [weak self] in self?.presented.append($0) }
     captures.complain = { [weak self] in self?.complaints += 1 }
     films.complain = { [weak self] in self?.complaints += 1 }
-    recorder.complain = { [weak self] in self?.complaints += 1 }
+    recorder.tell = { [weak self] in self?.told.append($0) }
     recorder.now = { Date(timeIntervalSince1970: 1_000_000_000) }
     recorder.frontApplication = { "Notes" }
     capturer.now = { Date(timeIntervalSince1970: 1_000_000_000) }

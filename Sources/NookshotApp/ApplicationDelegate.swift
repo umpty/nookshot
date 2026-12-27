@@ -27,6 +27,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     )
     around.setInDock = { NSApp.setActivationPolicy($0 ? .regular : .accessory) }
     around.askAboutMicrophone = ApplicationDelegate.askAboutMicrophone
+    around.tell = ApplicationDelegate.tell
     return around
   }
 
@@ -71,6 +72,13 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func statusItemPressed() { application.stopRecording() }
+
+  private static func tell(_ text: String) {
+    let alert = NSAlert()
+    alert.messageText = text
+    NSApp.activate()
+    alert.runModal()
+  }
 
   private static func askAboutMicrophone() async -> Recorder.MicrophoneChoice {
     let alert = NSAlert()
