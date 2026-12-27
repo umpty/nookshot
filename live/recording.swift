@@ -373,7 +373,12 @@ func openFiles() -> Int {
 
 /// Puts 500 captures into the history, which is more than most people ever have.
 func fillHistory() {
-  run("pkill -x nookshot; sleep 2; defaults write \(identifier) historyLimit -int 1000")
+  // With the usual shortcuts, because the key for Edit on a card is another one when Command E takes an area.
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    defaults write \(identifier) historyLimit -int 1000; defaults delete \(identifier) shortcuts
+    """)
   _ = reference(nil, named: "history-picture")
   let picture = try? Data(contentsOf: pictures.appending(path: "history-picture.png"))
   for index in 0..<500 {
@@ -389,37 +394,45 @@ func fillHistory() {
   run("open /Applications/nookshot.app; sleep 5")
 }
 
-/// Opens the window with all captures through the menu, and closes it. Says whether it was there.
-func showLibrary() -> Bool {
+/// Goes through the menu in the menu bar, one name after the other. Says whether all of them were there.
+func chooseInMenu(_ names: String...) -> Bool {
   guard let item = statusItem() else { return false }
   // A made click on the menu bar gets lost at times, and a press by assistive technology does not. It only returns
   // when the menu is closed again.
   Thread.detachNewThread { AXUIElementPerformAction(item, kAXPressAction as CFString) }
-  func recentItem() -> AXUIElement? {
-    elements(item).first { labels($0).contains("Recent") && (frame($0)?.width ?? 0) > 0 }
+  var place = item
+  for name in names {
+    func find() -> AXUIElement? {
+      elements(place).first { labels($0).contains(name) && (frame($0)?.width ?? 0) > 0 }
+    }
+    guard waitFor(5, { find() != nil }) != nil, let next = find() else {
+      for _ in names { press(kVK_Escape) }
+      return false
+    }
+    place = next
+    if name != names.last { hover(next) }
+    wait(0.5)
   }
-  guard waitFor(5, { recentItem() != nil }) != nil, let recent = recentItem() else {
-    press(kVK_Escape)
-    return false
-  }
-  hover(recent)
-  wait(0.7)
-  let all = elements(recent).first {
-    labels($0).contains("All Captures…") && (frame($0)?.width ?? 0) > 0
-  }
-  guard let all else {
-    press(kVK_Escape)
-    press(kVK_Escape)
-    return false
-  }
-  click(all)
-  let isThere = waitFor(5) { !filmWindows().isEmpty } != nil
+  click(place)
+  return true
+}
+
+/// Whether the application has the keyboard.
+func hasKeyboard() -> Bool {
+  NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first?.isActive == true
+}
+
+/// Opens the window with all captures through the menu, and closes it. Says what went wrong.
+func showLibrary() -> String? {
+  guard chooseInMenu("Recent", "All Captures…") else { return "the menu item of all captures" }
+  guard waitFor(5, { !filmWindows().isEmpty }) != nil else { return "the window of all captures" }
+  guard waitFor(5, hasKeyboard) != nil else { return "the keyboard for all captures" }
   wait(1)
+  _ = reference(nil, named: "captures")
   for _ in 0..<4 { press(kVK_PageDown) }
   wait(0.5)
-  if isThere { _ = reference(nil, named: "captures") }
   press(kVK_ANSI_W, .maskCommand)
-  return isThere && waitFor(5) { filmWindows().isEmpty } != nil
+  return waitFor(5) { filmWindows().isEmpty } == nil ? "the end of all captures" : nil
 }
 
 /// Opens the window of the newest preview with its key, once it has come in and the pointer has moved onto it.
@@ -428,7 +441,7 @@ func openCard() -> Bool {
   wait(0.6)
   mouse(.mouseMoved, CGPoint(x: 900, y: 500))
   hoverCard()
-  press(kVK_Return, .maskCommand)
+  press(kVK_ANSI_E, .maskCommand)
   return waitFor(5) { !filmWindows().isEmpty } != nil
 }
 
@@ -459,7 +472,7 @@ func useEverything() -> [String] {
   if waitFor(5, { filmWindows().isEmpty }) == nil { missing.append("end of the recording") }
   wait(0.5)
   closeCards()
-  if !showLibrary() { missing.append("all captures") }
+  if let problem = showLibrary() { missing.append(problem) }
   if !cards().isEmpty { missing.append("end of the previews") }
   return missing
 }
@@ -548,7 +561,10 @@ func renamed() {
   check(
     "there is only one", names.filter { $0.lowercased() == "nookshot.app" }.count == 1,
     "\(names.filter { $0.lowercased().contains("nookshot") })")
-  check("it still opens at login", opensAtLogin() == true)
+  // The window that asks for the permission again is in front, so the settings come from the menu.
+  let isThere = chooseInMenu("Settings…")
+  wait(1.5)
+  check("it still opens at login", isThere && opensAtLogin() == true, "menu \(isThere)")
   _ = reference(nil, named: "login-after")
 }
 

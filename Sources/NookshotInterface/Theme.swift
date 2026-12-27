@@ -50,10 +50,11 @@ enum Theme {
     static let dragWidth: CGFloat = 176
     static let editor = CGSize(width: 920, height: 460)
     static let film = CGSize(width: 640, height: 400)
-    static let library = CGSize(width: 784, height: 560)
+    /// Four cards in a row, also beside a scroll bar that is always there.
+    static let library = CGSize(width: 800, height: 560)
     /// Around a card in a list, for the ring of one that is chosen.
     static let ringRoom: CGFloat = 6
-    static let libraryLeast = CGSize(width: 408, height: 320)
+    static let libraryLeast = CGSize(width: 416, height: 320)
   }
 
   /// What lies inside of something has its radius less the distance between them.
