@@ -256,6 +256,31 @@ func bytes(_ file: URL?) -> Int {
   file.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
 }
 
+/// Clicks what a person would click when the system asks for the microphone.
+func allowMicrophone() {
+  func question() -> CGRect? {
+    let list =
+      CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.lazy.compactMap { entry -> CGRect? in
+      guard entry[kCGWindowOwnerName as String] as? String == "UserNotificationCenter",
+        let bounds = entry[kCGWindowBounds as String] as? [String: Any]
+      else { return nil }
+      return CGRect(dictionaryRepresentation: bounds as CFDictionary)
+    }.first { $0.width > 200 && $0.height > 150 }
+  }
+  guard waitFor(5, { question() != nil }) != nil, let area = question() else { return }
+  wait(1)
+  _ = reference(nil, named: "record-question")
+  let button = CGPoint(x: area.minX + area.width * 0.73, y: area.maxY - area.height * 0.12)
+  mouse(.mouseMoved, button)
+  wait(0.2)
+  mouse(.leftMouseDown, button)
+  wait(0.1)
+  mouse(.leftMouseUp, button)
+  check(
+    "the system asks once for the microphone", waitFor(5) { question() == nil } != nil, "\(area)")
+}
+
 func soundRecording() {
   let known = Recorded.folders()
   overlayForRecording()
@@ -265,6 +290,7 @@ func soundRecording() {
   wait(0.3)
   _ = reference(nil, named: "record-overlay-sound")
   drag(from: filmed.origin, to: CGPoint(x: filmed.maxX, y: filmed.maxY))
+  allowMicrophone()
   _ = waitFor { !outlines(filmed).isEmpty }
   wait(1)
   let speech = try? Process.run(

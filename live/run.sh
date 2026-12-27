@@ -36,7 +36,6 @@ sleep 1
 requirement=$(codesign -d -r- /Applications/Nookshot.app 2> /dev/null | sed -n 's/^.*designated => //p')
 csreq -r="$requirement" -b "$out/requirement"
 sudo sqlite3 "$permissions" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier, flags) values ('kTCCServiceScreenCapture', '$id', 0, 2, 4, 1, X'$(xxd -p "$out/requirement" | tr -d '\n')', 'UNUSED', 0)"
-sudo sqlite3 "$HOME$permissions" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier, flags) values ('kTCCServiceMicrophone', '$id', 0, 2, 4, 1, X'$(xxd -p "$out/requirement" | tr -d '\n')', 'UNUSED', 0)"
 rm "$out/requirement"
 sudo killall tccd || true
 sleep 1
