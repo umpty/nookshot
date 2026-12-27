@@ -76,7 +76,8 @@ package final class SettingsModel {
       try login.setEnabled(isOn)
       loginProblem = nil
     } catch {
-      loginProblem = "Not allowed by macOS"
+      // The list in System Settings works also when macOS refuses the application itself.
+      loginProblem = "Refused by macOS. \(isOn ? "Add" : "Remove") nookshot in Login Items"
     }
     opensAtLogin = login.isEnabled
   }
