@@ -80,6 +80,10 @@ PYTHON
 killall replayd cfprefsd || true
 sleep 1
 
+# A tidy desktop, whatever was open before.
+osascript -e 'tell application "Finder" to close every window' \
+  -e 'tell application "System Events" to set visible of (every process whose visible is true and name is not "Finder") to false' || true
+
 open /Applications/nookshot.app
 sleep 4
 status=0

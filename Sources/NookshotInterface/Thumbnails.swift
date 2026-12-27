@@ -26,6 +26,15 @@ package final class Thumbnails {
     return Key(id: entry.id, width: size.width, changed: values?.contentModificationDate)
   }
 
+  /// Lets go of the pictures of `size`, except those of `entries`.
+  package func forget(_ size: CGSize, except entries: [History.Entry] = []) {
+    let kept = Set(entries.map { key($0, size) })
+    known = known.filter { $0.key.width != size.width || kept.contains($0.key) }
+  }
+
+  /// How many pictures are kept.
+  var count: Int { known.count }
+
   func known(_ entry: History.Entry, _ size: CGSize) -> CGImage? { known[key(entry, size)] }
 
   package func picture(of entry: History.Entry, _ size: CGSize) async -> CGImage? {

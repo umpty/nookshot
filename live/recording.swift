@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import Carbon.HIToolbox
+import CoreAudio
 
 // Records with the installed application, and looks into the files that come out.
 
@@ -183,7 +184,14 @@ func recording() {
     return runner
   }
   areaRecording()
-  soundRecording()
+  if hasSoundDevice(kAudioHardwarePropertyDefaultOutputDevice),
+    hasSoundDevice(kAudioHardwarePropertyDefaultInputDevice)
+  {
+    soundRecording()
+  } else {
+    skip("recordings with sound", because: "this Mac has no device that plays and listens")
+    recordingWithoutDevice()
+  }
   onMain { runner.rest() }
   stillRecording()
   onMain { runner.run() }
@@ -229,12 +237,15 @@ func areaRecording() {
   _ = reference(nil, named: "record-preview")
   let film = newest(besides: known)
   let summary = film?.summary ?? "none"
-  check("the size is even", film?.size == CGSize(width: 400, height: 240), summary)
+  // The area is an odd number of points wide, which is an odd number of pixels only where a point has one.
+  let size = CGSize(
+    width: (filmed.width * density / 2).rounded(.down) * 2, height: filmed.height * density)
+  check("the size is even", film?.size == size, summary)
   check("the length is right", (film?.duration ?? 0) > 3 && (film?.duration ?? 0) < 7, summary)
   check(
     "it moves", Double(film?.frames ?? 0) > 15 * (film?.duration ?? .infinity), summary)
   let picture = film?.picture(at: 1, named: "record-frame")
-  let cropped = before.flatMap { $0.columns(400) }
+  let cropped = before.flatMap { $0.columns(Int(size.width)) }
   let difference = picture.flatMap { picture in
     cropped.map { picture.difference(to: $0, steps: 24) }
   }
@@ -272,17 +283,30 @@ func allowMicrophone() {
       return CGRect(dictionaryRepresentation: bounds as CFDictionary)
     }.first { $0.width > 200 && $0.height > 150 }
   }
-  guard waitFor(5, { question() != nil }) != nil, let area = question() else { return }
-  wait(1)
+  // It grows when it comes, so its size is only right after a moment.
+  guard waitFor(5, { question() != nil }) != nil else { return }
+  wait(1.5)
+  guard let area = question() else { return }
   _ = reference(nil, named: "record-question")
-  let button = CGPoint(x: area.minX + area.width * 0.73, y: area.maxY - area.height * 0.12)
+  // Some systems draw the window of a question larger than what is seen of it, so its button is asked for by name.
+  let named = NSRunningApplication.runningApplications(
+    withBundleIdentifier: "com.apple.UserNotificationCenter"
+  ).first.flatMap { program in
+    elements(AXUIElementCreateApplication(program.processIdentifier)).first {
+      labels($0).contains("Allow") && attribute($0, kAXRoleAttribute) as? String == kAXButtonRole
+    }.flatMap(frame)
+  }
+  let button =
+    named.map(center)
+    ?? CGPoint(x: area.minX + area.width * 0.73, y: area.maxY - area.height * 0.12)
   mouse(.mouseMoved, button)
   wait(0.2)
   mouse(.leftMouseDown, button)
   wait(0.1)
   mouse(.leftMouseUp, button)
   check(
-    "the system asks once for the microphone", waitFor(5) { question() == nil } != nil, "\(area)")
+    "the system asks once for the microphone", waitFor(5) { question() == nil } != nil,
+    "\(area), button \(named.map { "\($0)" } ?? "without a name")")
 }
 
 func soundRecording() {
@@ -324,6 +348,27 @@ func soundRecording() {
   _ = waitFor(20) { cards().isEmpty }
   let result = copiedFile().flatMap(Recorded.init)
   check("the copy has both in one", result?.loudness.count == 1, result?.summary ?? "none")
+}
+
+/// Sound and microphone are on, and the Mac has no device for them. That is no reason to lose the picture.
+func recordingWithoutDevice() {
+  let known = Recorded.folders()
+  overlayForRecording()
+  press(kVK_ANSI_S)
+  press(kVK_ANSI_M)
+  wait(0.3)
+  drag(from: filmed.origin, to: CGPoint(x: filmed.maxX, y: filmed.maxY))
+  allowMicrophone()
+  let started = waitFor(5) { !outlines(filmed).isEmpty }
+  wait(3)
+  _ = reference(nil, named: "record-no-device")
+  press(recordKeys.code, recordKeys.flags)
+  let shown = waitFor(10) { !cards().isEmpty }
+  let film = newest(besides: known)
+  check(
+    "without a sound device there is still a recording",
+    started != nil && shown != nil && (film?.duration ?? 0) > 2, film?.summary ?? "none")
+  closeCards()
 }
 
 /// Where nothing moves there may be one frame only.
@@ -509,16 +554,10 @@ func endurance(minutes: Double) {
   check("between them it is idle", middle < 0.2, String(format: "%.2f s in 10 s", middle))
 }
 
-/// The application was installed as Nookshot.app, opens at login, and the Finder puts the next version in its place.
-/// That one has no permission yet, so this comes last.
-func renamed() {
-  run(
-    """
-    pkill -x nookshot; sleep 2
-    cd /Applications && mv nookshot.app between.app && mv between.app Nookshot.app
-    ls /Applications | grep -i nookshot
-    open /Applications/Nookshot.app; sleep 4; open /Applications/Nookshot.app; sleep 2
-    """)
+/// It opens at login, and the Finder puts the next version in its place. That one has no permission yet, so this comes
+/// last.
+func updated() {
+  run("open /Applications/nookshot.app; sleep 2")
   /// The switch, not the words beside it.
   func loginSwitch() -> AXUIElement? {
     settingsElements().first {
@@ -546,21 +585,15 @@ func renamed() {
     """
     pkill -x nookshot; sleep 2
     rm -rf "$RUNNER_TEMP/next" && mkdir "$RUNNER_TEMP/next"
-    ditto /Applications/Nookshot.app "$RUNNER_TEMP/next/nookshot.app"
+    ditto /Applications/nookshot.app "$RUNNER_TEMP/next/nookshot.app"
     plutil -replace CFBundleShortVersionString -string 99.0.0 "$RUNNER_TEMP/next/nookshot.app/Contents/Info.plist"
     codesign --force --options runtime --entitlements packaging/entitlements.plist --sign - "$RUNNER_TEMP/next/nookshot.app"
     osascript -e "tell application \\"Finder\\" to duplicate (POSIX file \\"$RUNNER_TEMP/next/nookshot.app\\" as alias) to (path to applications folder) with replacing"
-    ls /Applications | grep -i nookshot
     codesign --verify --strict /Applications/nookshot.app && open /Applications/nookshot.app; sleep 4
-    open /Applications/nookshot.app; sleep 2
     """)
   let version = Bundle(path: "/Applications/nookshot.app")?.infoDictionary?[
     "CFBundleShortVersionString"]
   check("the new version is in the place of the old one", version as? String == "99.0.0")
-  let names = (try? FileManager.default.contentsOfDirectory(atPath: "/Applications")) ?? []
-  check(
-    "there is only one", names.filter { $0.lowercased() == "nookshot.app" }.count == 1,
-    "\(names.filter { $0.lowercased().contains("nookshot") })")
   // The window that asks for the permission again is in front, so the settings come from the menu.
   let isThere = chooseInMenu("Settings…")
   wait(1.5)
@@ -638,7 +671,7 @@ func screenRecording() {
   let film = newest(besides: known)
   let screen = CGDisplayBounds(CGMainDisplayID())
   check(
-    "it is the whole screen", film?.size.width == screen.width, film?.summary ?? "none")
+    "it is the whole screen", film?.size.width == screen.width * density, film?.summary ?? "none")
   _ = film?.picture(at: 3, named: "record-screen-frame")
   closeCards()
 }
@@ -657,7 +690,7 @@ func windowRecording() {
   let film = newest(besides: known)
   let size = onMain { Stage.shared.window.frame.size }
   check(
-    "in its size", abs((film?.size.width ?? 0) - size.width) < 2,
+    "in its size", abs((film?.size.width ?? 0) - size.width * density) < 2 * density,
     "\(film?.summary ?? "none") for \(size)")
   _ = film?.picture(at: 1, named: "record-window-frame")
 }

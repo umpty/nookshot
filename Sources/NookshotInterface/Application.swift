@@ -269,6 +269,7 @@ package final class Application {
       pictures[entry.id] = await thumbnails.picture(of: entry, Theme.Size.recent)
     }
     menu.setPictures(pictures)
+    thumbnails.forget(Theme.Size.recent, except: menu.entries)
   }
 
   private func showAll() {

@@ -14,6 +14,7 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
   private let empty = NSTextField(labelWithString: "No captures")
   private let thumbnails: Thumbnails
   package private(set) var entries: [History.Entry] = []
+  private var isClosed = false
 
   package var open: (History.Entry) -> Void = { _ in }
   package var delete: (History.Entry) -> Void = { _ in }
@@ -76,7 +77,17 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     if window.isVisible { grid.reloadData() }
   }
 
-  package func windowDidBecomeKey(_ notification: Notification) { grid.reloadData() }
+  package func windowDidBecomeKey(_ notification: Notification) {
+    isClosed = false
+    grid.reloadData()
+  }
+
+  /// Nobody sees the pictures any more, and those of a long history take a lot of memory.
+  package func windowWillClose(_ notification: Notification) {
+    isClosed = true
+    grid.reloadData()
+    thumbnails.forget(PreviewSize.small.card)
+  }
 
   private var selected: [History.Entry] {
     grid.selectionIndexPaths.map(\.item).sorted().compactMap {
@@ -94,6 +105,7 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
   }
 
   package func select(_ ids: Set<UUID>) {
+    isClosed = false
     grid.reloadData()
     let paths = entries.indices.filter { ids.contains(entries[$0].id) }.map {
       IndexPath(item: $0, section: 0)
@@ -110,7 +122,7 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
   }
 
   package func collectionView(_ view: NSCollectionView, numberOfItemsInSection section: Int) -> Int
-  { entries.count }
+  { isClosed ? 0 : entries.count }
 
   package func collectionView(
     _ view: NSCollectionView, itemForRepresentedObjectAt path: IndexPath
@@ -123,6 +135,7 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     if item.picture == nil, !entry.isDamaged {
       Task {
         let picture = await thumbnails.picture(of: entry, size)
+        if isClosed { return thumbnails.forget(size) }
         if item.shown == entry.id { item.show(entry, picture: picture) }
       }
     }
@@ -173,6 +186,12 @@ final class CaptureItem: NSCollectionViewItem {
 
   override var isSelected: Bool { didSet { cell.isChosen = isSelected } }
 
+  override func prepareForReuse() {
+    super.prepareForReuse()
+    shown = nil
+    cell.clear()
+  }
+
   func show(_ entry: History.Entry, picture: CGImage?) {
     shown = entry.id
     cell.show(entry, picture)
@@ -185,6 +204,12 @@ private final class CaptureCell: NSView {
   var isChosen = false { didSet { needsDisplay = true } }
 
   override var isFlipped: Bool { true }
+
+  func clear() {
+    entry = nil
+    picture = nil
+    needsDisplay = true
+  }
 
   func show(_ entry: History.Entry, _ picture: CGImage?) {
     self.entry = entry

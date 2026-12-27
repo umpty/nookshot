@@ -2,8 +2,9 @@ import AppKit
 import Foundation
 import NookshotCore
 import NookshotFilm
-import NookshotInterface
 import Testing
+
+@testable import NookshotInterface
 
 /// A capture that nobody saved, copied, dragged, closed or deleted is never lost.
 @MainActor
@@ -214,6 +215,29 @@ import Testing
       await bench.captures.open(entry, on: 1)
       await bench.captures.settle()
       #expect(await bench.history.entries.isEmpty)
+    }
+  }
+
+  @Test func closedLibraryGivesItsPicturesBack() async throws {
+    try await withBench { bench in
+      for _ in 0..<4 { await bench.capturer.take(.screen) }
+      await bench.captures.settle()
+      let entries = await bench.history.entries
+      let thumbnails = Thumbnails(history: bench.history)
+      for entry in entries { _ = await thumbnails.picture(of: entry, Theme.Size.recent) }
+      let library = Library(thumbnails: thumbnails)
+      library.show(entries)
+      library.select([])
+      library.window.contentView?.layoutSubtreeIfNeeded()
+      try await until { library.isDrawn && thumbnails.count == 8 }
+      library.window.close()
+      #expect(thumbnails.count == 4)
+      thumbnails.forget(Theme.Size.recent, except: [entries[0]])
+      #expect(thumbnails.count == 1)
+      // It is filled again when it opens again.
+      library.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+      library.window.contentView?.layoutSubtreeIfNeeded()
+      try await until { library.isDrawn && thumbnails.count == 5 }
     }
   }
 
