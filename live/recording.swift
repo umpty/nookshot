@@ -135,6 +135,9 @@ func newest(besides known: Set<String>) -> Recorded? {
 }
 
 func hoverCard() {
+  // A card that is still coming in may slide away below a pointer that rests.
+  wait(0.6)
+  mouse(.mouseMoved, CGPoint(x: 600, y: 600))
   guard let card = cards().first?.frame else { return }
   mouse(.mouseMoved, CGPoint(x: card.midX, y: card.maxY - 8))
   mouse(.mouseMoved, CGPoint(x: card.midX + 2, y: card.maxY - 10))
@@ -462,10 +465,8 @@ func chooseInMenu(_ names: String...) -> Bool {
   return true
 }
 
-/// Whether the application has the keyboard.
-func hasKeyboard() -> Bool {
-  NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first?.isActive == true
-}
+/// Whether the keyboard went from this program to a window of the application.
+func hasKeyboard() -> Bool { onMain { !NSApp.isActive } }
 
 /// Opens the window with all captures through the menu, and closes it. Says what went wrong.
 func showLibrary() -> String? {
@@ -483,8 +484,6 @@ func showLibrary() -> String? {
 /// Opens the window of the newest preview with its key, once it has come in and the pointer has moved onto it.
 func openCard() -> Bool {
   guard waitFor(10, { !cards().isEmpty }) != nil else { return false }
-  wait(0.6)
-  mouse(.mouseMoved, CGPoint(x: 900, y: 500))
   hoverCard()
   press(kVK_ANSI_E, .maskCommand)
   return waitFor(5) { !filmWindows().isEmpty } != nil
