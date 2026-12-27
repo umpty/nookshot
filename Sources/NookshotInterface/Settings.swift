@@ -27,6 +27,8 @@ package final class SettingsModel {
     opensAtLogin = login.isEnabled
   }
 
+  package func openLoginItems() { login.openSettings() }
+
   package func update(_ change: (inout Preferences) -> Void) {
     store.update(change)
     preferences = store.current
@@ -76,8 +78,7 @@ package final class SettingsModel {
       try login.setEnabled(isOn)
       loginProblem = nil
     } catch {
-      // The list in System Settings works also when macOS refuses the application itself.
-      loginProblem = "Refused by macOS. \(isOn ? "Add" : "Remove") nookshot in Login Items"
+      loginProblem = "Refused by macOS"
     }
     opensAtLogin = login.isEnabled
   }
@@ -158,8 +159,11 @@ package struct SettingsView: View {
     }
     SettingsSection("Application") {
       SettingsRow("Open at login", problem: model.loginProblem) {
-        switchControl(
-          "Open at login", Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
+        HStack(spacing: Theme.Space.medium) {
+          if model.loginProblem != nil { Button("Login Items") { model.openLoginItems() } }
+          switchControl(
+            "Open at login", Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
+        }
       }
       menu("History", model.binding(\.historyLimit)) {
         ForEach(historyLimits, id: \.self) { limit in

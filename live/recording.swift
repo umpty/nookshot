@@ -486,7 +486,16 @@ func openCard() -> Bool {
   guard waitFor(10, { !cards().isEmpty }) != nil else { return false }
   hoverCard()
   press(kVK_ANSI_E, .maskCommand)
-  return waitFor(5) { !filmWindows().isEmpty } != nil
+  if let time = waitFor(5, { !filmWindows().isEmpty }) {
+    print("     a card opened after \(Int(time)) ms")
+    return true
+  }
+  // Whether the card shows its buttons says whether it noticed the pointer.
+  _ = reference(nil, named: "card-not-opened")
+  print("     a card did not open, \(cards().count) are there")
+  let late = waitFor(15) { !filmWindows().isEmpty }
+  print("     and \(late.map { "came \(Int($0)) ms later" } ?? "never came")")
+  return false
 }
 
 /// One round of what people do all day: captures that stack and go, the editor, a recording with its window, all

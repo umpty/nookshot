@@ -506,9 +506,11 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       login.refuses = true
       model.setOpensAtLogin(false)
       #expect(model.opensAtLogin)
-      #expect(model.loginProblem == "Refused by macOS. Remove nookshot in Login Items")
-      model.setOpensAtLogin(true)
-      #expect(model.loginProblem == "Refused by macOS. Add nookshot in Login Items")
+      #expect(model.loginProblem == "Refused by macOS")
+      model.openLoginItems()
+      #expect(login.openedSettings == 1)
+      try Pictures.draw(
+        SettingsWindow(model: model).pageView(.general), named: "settings-login-refused")
       login.refuses = false
       model.setOpensAtLogin(true)
       #expect(model.loginProblem == nil)

@@ -178,6 +178,9 @@ final class FakeLogin: LoginItem {
   struct Refused: Error {}
   var isEnabled = false
   var refuses = false
+  private(set) var openedSettings = 0
+
+  func openSettings() { openedSettings += 1 }
 
   func setEnabled(_ enabled: Bool) throws {
     if refuses { throw Refused() }

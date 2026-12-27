@@ -142,4 +142,6 @@ package protocol Clipboard: AnyObject {
 package protocol LoginItem: AnyObject {
   var isEnabled: Bool { get }
   func setEnabled(_ enabled: Bool) throws
+  /// Opens the list of macOS.
+  func openSettings()
 }
