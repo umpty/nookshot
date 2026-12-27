@@ -274,12 +274,17 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
     }
   }
 
-  package func windowWillClose(_ notification: Notification) {
+  /// Lets go of the recording.
+  func end() {
     noticeTask?.cancel()
     pause()
     if let observer { player.removeTimeObserver(observer) }
     observer = nil
     player.replaceCurrentItem(with: nil)
+  }
+
+  package func windowWillClose(_ notification: Notification) {
+    end()
     actions.closed(isDelivered)
   }
 }

@@ -80,28 +80,47 @@ import Testing
       try await writer.finish(at: Made.time(6))
       let film = try await Film(file)
       let track = try #require(try await film.asset.loadTracks(withMediaType: .audio).first)
-      let reader = try AVAssetReader(asset: film.asset)
-      let output = AVAssetReaderTrackOutput(
-        track: track,
-        outputSettings: [
-          AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
-          AVLinearPCMIsFloatKey: true, AVNumberOfChannelsKey: 1, AVSampleRateKey: 8000,
-        ])
-      reader.add(output)
-      reader.startReading()
-      var loudness: [Int: Float] = [:]
-      while let sample = output.copyNextSampleBuffer() {
-        let bytes = try #require(sample.dataBuffer).dataBytes()
-        // SAFETY: the output was asked for values of this type.
-        let values = unsafe bytes.withUnsafeBytes { unsafe Array($0.bindMemory(to: Float.self)) }
-        for (index, value) in values.enumerated() {
-          let half = Int((sample.presentationTimeStamp.seconds + Double(index) / 8000) * 2)
-          loudness[half] = max(loudness[half] ?? 0, abs(value))
-        }
-      }
+      let loudness = try loudness(of: film.asset, track, 8000)
       #expect((loudness[4] ?? 1) < 0.01 && (loudness[7] ?? 1) < 0.05, "\(loudness)")
       #expect((loudness[9] ?? 0) > 0.2 && (loudness[11] ?? 0) > 0.2, "\(loudness)")
+
+      // What was heard after the end is not in a part of it.
+      var range = FilmRange(duration: film.duration)
+      range.setEnd(3.5)
+      let part = folder.appending(path: "part.mp4")
+      try await film.export(range, as: .mp4, gifWidth: 0, to: part)
+      let quiet = try await Film(part).asset
+      let left = try #require(try await quiet.loadTracks(withMediaType: .audio).first)
+      #expect(try await left.load(.timeRange).duration.seconds < 3.6)
+      let heard = try self.loudness(of: quiet, left, 8000)
+      #expect(heard.values.allSatisfy { $0 < 0.01 }, "\(heard)")
     }
+  }
+
+  /// The loudest value in each half second.
+  private func loudness(of asset: AVAsset, _ track: AVAssetTrack, _ rate: Double) throws -> [Int:
+    Float]
+  {
+    let reader = try AVAssetReader(asset: asset)
+    let output = AVAssetReaderTrackOutput(
+      track: track,
+      outputSettings: [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
+        AVLinearPCMIsFloatKey: true, AVNumberOfChannelsKey: 1, AVSampleRateKey: rate,
+      ])
+    reader.add(output)
+    reader.startReading()
+    var loudness: [Int: Float] = [:]
+    while let sample = output.copyNextSampleBuffer() {
+      let bytes = try #require(sample.dataBuffer).dataBytes()
+      // SAFETY: the output was asked for values of this type.
+      let values = unsafe bytes.withUnsafeBytes { unsafe Array($0.bindMemory(to: Float.self)) }
+      for (index, value) in values.enumerated() {
+        let half = Int((sample.presentationTimeStamp.seconds + Double(index) / rate) * 2)
+        loudness[half] = max(loudness[half] ?? 0, abs(value))
+      }
+    }
+    return loudness
   }
 
   @Test func partOfARecordingHasNothingElse() async throws {

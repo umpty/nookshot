@@ -104,6 +104,7 @@ extension Film {
   }
 
   private static let timescale: CMTimeScale = 600
+  private static let leastRate = 300_000.0
   private static let pause = Duration.milliseconds(2)
 
   private func exportMovie(_ range: FilmRange, to file: URL, _ progress: Progress) async throws {
@@ -160,8 +161,11 @@ extension Film {
       var options = FilmOptions()
       options.codec = codec
       options.framesPerSecond = framesPerSecond
+      // A part does not need more than the recording took, and a little over it for what is lost on the way.
+      let rate = Double(try await track.load(.estimatedDataRate)) * 1.25
       input = AVAssetWriterInput(
-        mediaType: .video, outputSettings: FilmWriter.settings(for: size, options))
+        mediaType: .video,
+        outputSettings: FilmWriter.settings(for: size, options, most: max(rate, Self.leastRate)))
     }
     return try Lane(reader: reader, output: output, input: input, start: start)
   }

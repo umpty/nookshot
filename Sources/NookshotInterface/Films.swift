@@ -17,6 +17,7 @@ package final class Films: PreviewOwner {
   private var reels: [UUID: Reel] = [:]
   private var keeping: Task<Void, Never>?
   private var releasing: Task<Void, Never>?
+  private var isWarm = false
   package private(set) var windows: [UUID: FilmWindow] = [:]
 
   package var historyChanged: () -> Void = {}
@@ -77,6 +78,24 @@ package final class Films: PreviewOwner {
     let film = store.current.film
     if film.format == .mp4 || reel.range.length <= Self.longestEarlyGif {
       Task { _ = try? await reel.file(store.current) }
+    }
+    warmUp(reel)
+  }
+
+  /// Loads what every window needs, so that the first one opens as fast as the next.
+  private func warmUp(_ reel: Reel) {
+    guard !isWarm else { return }
+    isWarm = true
+    Task(priority: .utility) {
+      try? await Task.sleep(for: .seconds(Theme.Duration.confirm))
+      guard windows.isEmpty else { return }
+      let nothing = FilmWindow.Actions(
+        copy: { false }, save: { nil }, file: { nil }, keep: { _ in }, choose: { _ in },
+        closed: { _ in })
+      let window = FilmWindow(
+        title: "", reel: reel, options: store.current.film, room: .zero, actions: nothing)
+      window.window.layoutIfNeeded()
+      window.end()
     }
   }
 

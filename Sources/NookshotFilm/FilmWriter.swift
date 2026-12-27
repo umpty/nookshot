@@ -48,6 +48,8 @@ package final class FilmWriter: Sendable {
   /// Frames arrive a moment after they were shown. A repeated one must not overtake them.
   private static let lateness = 0.2
   private static let bitsPerPixel = 0.09
+  private static let lowestRate = 1_500_000.0
+  private static let highestRate = 60_000_000.0
   private static let timescale: CMTimeScale = 600
 
   private let state: Mutex<State>
@@ -72,11 +74,14 @@ package final class FilmWriter: Sendable {
     state = Mutex(State(writer: writer, video: video, sounds: tracks))
   }
 
-  static func settings(for size: CGSize, _ options: FilmOptions) -> [String: Any] {
+  static func settings(for size: CGSize, _ options: FilmOptions, most: Double = .infinity)
+    -> [String: Any]
+  {
     let pixels = Double(size.width * size.height) * Double(options.framesPerSecond)
     let share = options.codec == .hevc ? 0.6 : 1
     let compression: [String: Any] = [
-      AVVideoAverageBitRateKey: Int(min(60_000_000, max(1_500_000, pixels * bitsPerPixel * share))),
+      AVVideoAverageBitRateKey: Int(
+        min(most, highestRate, max(lowestRate, pixels * bitsPerPixel * share))),
       AVVideoMaxKeyFrameIntervalDurationKey: 2,
       AVVideoAllowFrameReorderingKey: false,
       AVVideoExpectedSourceFrameRateKey: options.framesPerSecond,
