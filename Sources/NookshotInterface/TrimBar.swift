@@ -158,7 +158,8 @@ final class TrimBar: NSView {
     let line = Theme.Line.strong
     context.addPath(
       .round(
-        CGRect(x: start - grip, y: 0, width: end - start + 2 * grip, height: bounds.height), radius))
+        CGRect(x: start - grip, y: 0, width: end - start + 2 * grip, height: bounds.height), radius)
+    )
     context.addRect(
       CGRect(x: start, y: line, width: max(0, end - start), height: bounds.height - 2 * line))
     context.setFillColor(fill.cgColor)
@@ -182,7 +183,8 @@ final class TrimBar: NSView {
     let width = Theme.Line.strong
     let edge = context.pixel
     let least = start + edge
-    let place = min(max(aligned(place(of: position)) - width / 2, least), max(least, end - width - edge))
+    let place = min(
+      max(aligned(place(of: position)) - width / 2, least), max(least, end - width - edge))
     let line = CGRect(
       x: place, y: Theme.Line.strong, width: width, height: bounds.height - 2 * Theme.Line.strong)
     context.setFillColor(Theme.OnPicture.edge.cgColor)

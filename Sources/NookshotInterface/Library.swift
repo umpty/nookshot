@@ -83,9 +83,13 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     }
   }
 
-  /// Whether every capture that can be seen has its picture.
+  /// Whether every capture that can be seen has its picture. A damaged one never gets any.
   package var isDrawn: Bool {
-    grid.visibleItems().allSatisfy { ($0 as? CaptureItem)?.picture != nil }
+    let damaged = Set(entries.filter(\.isDamaged).map(\.id))
+    return grid.visibleItems().allSatisfy { item in
+      guard let item = item as? CaptureItem, let id = item.shown else { return false }
+      return item.picture != nil || damaged.contains(id)
+    }
   }
 
   package func select(_ ids: Set<UUID>) {
@@ -194,7 +198,7 @@ private final class CaptureCell: NSView {
     let area = CGRect(origin: .zero, size: PreviewSize.small.card)
     let radius = Theme.Radius.card
     if let picture {
-      context.drawCard(picture, in: area, radius: radius)
+      context.drawCard(picture, in: area, radius: radius, rim: Theme.Window.rim)
     } else {
       context.addPath(
         CGPath.round(area, radius))
@@ -203,7 +207,7 @@ private final class CaptureCell: NSView {
       if entry.isDamaged { Icon.warning.draw(in: context, area, color: .secondaryLabelColor) }
     }
     if isChosen {
-      let inset = Theme.Line.strong
+      let inset = Theme.Line.chosen
       context.addPath(
         CGPath.round(area.insetBy(dx: inset / 2, dy: inset / 2), radius - inset / 2))
       context.setStrokeColor(Theme.Accent.fill.cgColor)
@@ -213,15 +217,7 @@ private final class CaptureCell: NSView {
     let line = Theme.Space.large
     let first = CGRect(
       x: 0, y: area.maxY + Theme.Space.small, width: bounds.width, height: line)
-    if isChosen {
-      let words = Words(entry.time, Theme.Face.figures, Theme.Accent.main.text)
-      context.fillPlate(
-        CGRect(x: 0, y: first.minY, width: words.width + 2 * Theme.Space.small, height: line),
-        Theme.Accent.main.fill, rim: nil)
-      words.draw(in: context, first.offsetBy(dx: Theme.Space.small, dy: 0), .left)
-    } else {
-      Words(entry.time, Theme.Face.figures, .labelColor).draw(in: context, first, .left)
-    }
+    Words(entry.time, Theme.Face.figures, .labelColor).draw(in: context, first, .left)
     Words(entry.kind, Theme.Face.label, .secondaryLabelColor, width: bounds.width).draw(
       in: context, first.offsetBy(dx: 0, dy: line), .left)
   }

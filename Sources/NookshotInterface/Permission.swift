@@ -74,7 +74,7 @@ package final class PermissionModel {
   package var title: String {
     switch state {
     case .missing, .refused, .asked: "Screen Recording is off"
-    case .outdated: "Screen Recording belongs to an earlier version"
+    case .outdated: "Screen Recording is outdated"
     case .allowed: "Screen Recording is on"
     }
   }
@@ -99,9 +99,10 @@ package struct PermissionView: View {
       Text(model.title).font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.center)
       VStack(spacing: Theme.Space.medium) {
         Button(model.button) { Task { await model.proceed() } }
-          .buttonStyle(MainButtonStyle()).keyboardShortcut(.defaultAction)
+          .buttonStyle(LargeButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
         if model.state == .asked {
-          Button("Open Settings") { model.openSettings() }.buttonStyle(.link)
+          Button("Open Settings") { model.openSettings() }
+            .buttonStyle(LargeButtonStyle(isMain: false))
         }
       }
     }
@@ -110,11 +111,16 @@ package struct PermissionView: View {
   }
 }
 
-/// The one thing to do in a window. It has the accent also while another program is in front.
-private struct MainButtonStyle: ButtonStyle {
+/// What can be done in a window. The main one has the accent also while another program is in front.
+private struct LargeButtonStyle: ButtonStyle {
+  let isMain: Bool
+
   func makeBody(configuration: Configuration) -> some View {
-    let colors = CardButton.colors(
-      configuration.isPressed ? .pressed : .normal, isMain: true, isDangerous: false)
+    let isPressed = configuration.isPressed
+    let main = CardButton.colors(
+      isPressed ? .pressed : .normal, isMain: true, isDangerous: false)
+    let colors =
+      isMain ? main : (isPressed ? Theme.Window.pressed : Theme.Window.hover, .labelColor)
     configuration.label.font(.system(size: 13, weight: .medium))
       .foregroundStyle(Color(nsColor: colors.text))
       .frame(minWidth: Theme.Size.fieldWidth, minHeight: Theme.Size.mainButton)

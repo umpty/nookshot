@@ -1,0 +1,60 @@
+import AppKit
+import NookshotCore
+import Testing
+
+@testable import NookshotInterface
+
+@MainActor
+@Suite struct AlignmentTests {
+  /// A button that is drawn in one place and pressed in another is a button that does nothing.
+  @Test(arguments: PreviewSize.allCases) func buttonsAreSeenWhereTheyArePressed(size: PreviewSize)
+    async throws
+  {
+    let picture = try Pictures.desktop(size: size.card, scale: 2)
+    let card = PreviewCard(picture: picture, duration: 4325, stack: PreviewStack(side: .left))
+    card.show(message: "Not saved in a folder with a very long name", isProblem: true)
+    let buttons = try #require(card.accessibilityChildren() as? [CardButton])
+    #expect(buttons.count == CardAction.allCases.count)
+    let tag = try #require(card.subviews.compactMap { $0 as? NookshotInterface.Tag }.first)
+    var seen: [String: CGRect] = [:]
+    for button in buttons {
+      let place = button.convert(button.bounds, to: card)
+      #expect(place == button.frame)
+      #expect(card.bounds.insetBy(dx: 8, dy: 8).contains(place))
+      #expect(!place.intersects(tag.frame))
+      seen[button.label] = place
+    }
+    let close = try #require(seen["Close"])
+    let delete = try #require(seen["Delete"])
+    #expect(close.minX == 8 && close.minY == 8)
+    #expect(delete.maxX == card.bounds.maxX - 8 && delete.minY == 8)
+    #expect(seen["Copy"]?.minX == 8)
+    let gaps = ["Copy", "Edit", "Save"].compactMap { seen[$0] }
+    #expect(gaps[1].minX - gaps[0].maxX == 8 && gaps[2].minX - gaps[1].maxX == 8)
+  }
+
+  /// What is seen of the last button ends as far from the edge as the buttons of the window begin.
+  @Test func copyEndsWhereEverythingBelowItEnds() throws {
+    let editor = EditorWindow(
+      title: "Screenshot",
+      picture: try Pictures.desktop(size: CGSize(width: 900, height: 600), scale: 2),
+      drawing: Drawing(), tool: .select, styles: [:], room: CGSize(width: 1400, height: 900),
+      actions: .init(
+        copy: { _ in false }, save: { _ in nil }, file: { _ in nil }, keep: { _ in },
+        isKept: { true }, delete: {}, closed: { _, _ in }, remember: { _, _ in }))
+    let root = try #require(editor.window.contentView?.above)
+    root.layoutSubtreeIfNeeded()
+    func find<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> [Kind] {
+      (view as? Kind).map { [$0] } ?? view.subviews.flatMap { find(kind, in: $0) }
+    }
+    let margin = editor.window.buttonMargin
+    let width = editor.window.frame.width
+    let copy = try #require(find(ToolButton.self, in: root).first { $0.title == "Copy" })
+    let zoom = try #require(find(ZoomButton.self, in: root).first)
+    // The face of the button is two points smaller than the button on every side.
+    #expect(copy.convert(copy.bounds, to: nil).maxX - 2 == width - margin)
+    #expect(zoom.convert(zoom.bounds, to: nil).maxX == width - margin)
+    // The picture is not made smaller by the margin.
+    #expect(editor.canvas.zoom == 1)
+  }
+}

@@ -22,9 +22,17 @@ private struct Sheet {
 
   mutating func row(_ pictures: [(String, CGImage)]) { rows.append(pictures.map { ($0.0, $0.1) }) }
 
+  /// The width of a picture, or that of its name when it is wider.
+  private func width(of picture: (name: String, image: CGImage)) -> CGFloat {
+    let name = (picture.name as NSString).size(withAttributes: [
+      .font: NSFont.systemFont(ofSize: 11)
+    ])
+    return max(CGFloat(picture.image.width) / scale, name.width.rounded(.up))
+  }
+
   func write(_ name: String, to folder: URL) throws {
     let widths = rows.map { row in
-      row.reduce(Self.gap) { $0 + CGFloat($1.image.width) / scale + Self.gap }
+      row.reduce(Self.gap) { $0 + width(of: $1) + Self.gap }
     }
     let heights = rows.map { row in
       (row.map { CGFloat($0.image.height) / scale }.max() ?? 0) + Self.name + Self.gap
@@ -40,7 +48,8 @@ private struct Sheet {
     for (row, height) in zip(rows, heights) {
       var x = Self.gap
       for (name, image) in row {
-        let area = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        let area = CGSize(
+          width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         (name as NSString).draw(
           at: CGPoint(x: x, y: top - Self.name + 4),
           withAttributes: [
@@ -52,7 +61,7 @@ private struct Sheet {
           image,
           in: CGRect(
             x: x, y: top - Self.name - area.height, width: area.width, height: area.height))
-        x += area.width + Self.gap
+        x += width(of: (name, image)) + Self.gap
       }
       top -= height
     }
@@ -66,7 +75,11 @@ private struct Sheet {
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["NOOKSHOT_GALLERY"] != nil), .serialized)
 struct Gallery {
-  nonisolated private static let scales: [CGFloat] = [1, 2]
+  /// Both, or the one in `NOOKSHOT_GALLERY_SCALE`.
+  nonisolated private static let scales: [CGFloat] =
+    ProcessInfo.processInfo.environment["NOOKSHOT_GALLERY_SCALE"].flatMap(Double.init).map {
+      [CGFloat($0)]
+    } ?? [1, 2]
   private static let looks = [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")]
 
   private func folder(_ scale: CGFloat) throws -> URL {
@@ -90,7 +103,7 @@ struct Gallery {
     return card
   }
 
-  /// Cards with their shadows, one above the other, on a desktop.
+  /// Cards with their shadows, one above the other, on a desktop. The first is the newest and lies on top.
   private func desk(_ cards: [PreviewCard], _ ground: NSColor, scale: CGFloat) throws -> CGImage {
     let size = try #require(cards.first?.frame.size)
     let step = size.height + PreviewStack.gap
@@ -101,7 +114,7 @@ struct Gallery {
     let context = try Pictures.canvas(whole, scale: scale, opaque: true)
     context.setFillColor(ground.cgColor)
     context.fill(CGRect(origin: .zero, size: whole))
-    for (index, card) in cards.enumerated() {
+    for (index, card) in cards.enumerated().reversed() {
       let area = CGRect(
         origin: CGPoint(x: room, y: room + CGFloat(index) * step), size: size)
       let around = CardShadow.frame(around: area)
@@ -325,7 +338,8 @@ struct Gallery {
       selecting.canvas.change { $0.selectNext(backwards: false) }
       let drawing = try editor(.icon, tool: .pen)
       drawing.say("No access to Pictures", isProblem: true)
-      let cropping = try editor(.photo, tool: .crop)
+      let cropping = try editor(.photo, tool: .select)
+      cropping.canvas.take(.crop)
       cropping.canvas.change { editor in
         _ = editor.press(at: CGPoint(x: 200, y: 200), reach: 12)
         editor.drag(to: CGPoint(x: 1500, y: 1000))
@@ -513,7 +527,8 @@ struct Gallery {
       menu.setRecent(entries)
       menu.setPictures(pictures)
       menu.menuNeedsUpdate(menu.menu)
-      let items = menu.menu.item(withTitle: "Recent")?.submenu?.items.filter { !$0.isAlternate } ?? []
+      let items =
+        menu.menu.item(withTitle: "Recent")?.submenu?.items.filter { !$0.isAlternate } ?? []
       var recent = Sheet(scale: scale, ground: NSColor(white: 0.96, alpha: 1))
       for item in items.prefix(9) {
         guard let image = item.image else { continue }

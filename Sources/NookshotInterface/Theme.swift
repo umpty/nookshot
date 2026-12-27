@@ -17,6 +17,7 @@ enum Theme {
     static let icon: CGFloat = 1.5
     static let mark: CGFloat = 1.5
     static let strong: CGFloat = 2
+    static let chosen: CGFloat = 3
   }
 
   enum Size {
@@ -42,7 +43,7 @@ enum Theme {
 
     static let fieldWidth: CGFloat = 128
     static let nameWidth: CGFloat = 208
-    static let settingsWidth: CGFloat = 480
+    static let settingsWidth: CGFloat = 512
     static let permissionWidth: CGFloat = 320
     static let mark: CGFloat = 64
     static let recent = CGSize(width: 64, height: 40)
@@ -120,6 +121,10 @@ enum Theme {
     static let edge = NSColor(name: nil) {
       NSColor(white: $0.isDark ? 1 : 0, alpha: 0.42)
     }
+    /// The edge of a capture in a list, which can have the colour of the window.
+    static let rim = NSColor(name: nil) {
+      NSColor(white: $0.isDark ? 1 : 0, alpha: $0.isDark ? 0.22 : 0.16)
+    }
     /// The ground of rows that belong together.
     static let plate = NSColor(name: nil) {
       NSColor(white: $0.isDark ? 1 : 0, alpha: $0.isDark ? 0.06 : 0.04)
@@ -137,7 +142,7 @@ enum Theme {
 
   /// The shadow of a card: one close to its edge, one far and soft.
   enum Shadow {
-    static let room: CGFloat = 40
+    static let room: CGFloat = 56
     static let close = (alpha: 0.24, blur: 3.0, drop: 1.0)
     static let far = (alpha: 0.3, blur: 24.0, drop: 8.0)
   }

@@ -97,6 +97,9 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
     // The toolbar takes another height than the title bar the size was made for.
     var frame = window.frame
     frame.size.height += wanted.height - window.contentLayoutRect.height
+    let margin = window.buttonMargin
+    frame.size.width += 2 * (margin - Theme.Space.large)
+    frame.size.height += 2 * (margin - Theme.Space.large)
     window.setFrame(frame, display: false)
     let content = NSView(frame: CGRect(origin: .zero, size: window.contentLayoutRect.size))
     window.contentView = content
@@ -112,7 +115,9 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
       bar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
     ])
     window.initialFirstResponder = canvas
-    bar.margin = window.buttonMargin
+    canvas.margin = margin
+    bar.margin = margin
+    tools.align(to: margin, in: window)
     connect()
     refresh()
   }

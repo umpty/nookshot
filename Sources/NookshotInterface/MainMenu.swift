@@ -89,7 +89,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   private static func image(_ picture: CGImage) -> NSImage {
     NSImage(size: Theme.Size.recent, flipped: true) { area in
       NSGraphicsContext.current?.cgContext.drawCard(
-        picture, in: area, radius: Theme.Radius.inner)
+        picture, in: area, radius: Theme.Radius.inner, rim: Theme.Window.rim)
       return true
     }
   }

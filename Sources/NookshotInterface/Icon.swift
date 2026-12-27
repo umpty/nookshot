@@ -12,7 +12,7 @@ package enum Icon: String, CaseIterable, Sendable {
   case share, save, copy, edit, trash, close
   case play, pause
   case gif, sound, soundOff, microphone, microphoneOff, pointer, click
-  case warning
+  case warning, unfold
 
   package static let side: CGFloat = 20
 
@@ -133,7 +133,7 @@ package enum Icon: String, CaseIterable, Sendable {
     case .blur: drawDrop(pen)
     case .pixelate:
       for (column, row) in [(0, 0), (2, 0), (1, 1), (0, 2), (2, 2)] {
-        pen.box(3.25 + 4.5 * CGFloat(column), 3.25 + 4.5 * CGFloat(row), 4.5, 4.5, 0.5, fills: true)
+        pen.box(4 + 4 * CGFloat(column), 4 + 4 * CGFloat(row), 4, 4, 0.5, fills: true)
       }
     case .cover: pen.box(2.5, 3.5, 15, 13, 2.75, fills: true)
     case .spotlight:
@@ -177,8 +177,8 @@ package enum Icon: String, CaseIterable, Sendable {
       pen.line((15, 5), (5, 15))
     case .play: pen.shape((5.75, 4.5), (14.25, 10), (5.75, 15.5))
     case .pause:
-      pen.box(5.25, 3.75, 3.25, 12.5, 1, fills: true)
-      pen.box(11.5, 3.75, 3.25, 12.5, 1, fills: true)
+      pen.box(5.5, 4, 3, 12, 1, fills: true)
+      pen.box(11.5, 4, 3, 12, 1, fills: true)
     case .gif: drawGif(pen)
     case .sound, .soundOff: drawSound(pen)
     case .microphone, .microphoneOff: drawMicrophone(pen)
@@ -189,6 +189,7 @@ package enum Icon: String, CaseIterable, Sendable {
       pen.line((5, 5), (5.7, 5.7))
       pen.line((11, 5), (10.3, 5.7))
       pen.line((5, 11), (5.7, 10.3))
+    case .unfold: pen.line((6.75, 8.5), (10, 11.75), (13.25, 8.5))
     case .warning:
       pen.line((10, 4.25), (16.5, 15.5), (3.5, 15.5), closes: true)
       pen.line((10, 8.75), (10, 11.25))

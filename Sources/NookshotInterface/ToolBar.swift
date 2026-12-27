@@ -45,6 +45,15 @@ final class ToolBar: NSObject, NSToolbarDelegate {
     toolbar.delegate = self
   }
 
+  /// Puts the last button as far from the edge of `window` as everything below it. The system leaves less room.
+  func align(to margin: CGFloat, in window: NSWindow) {
+    window.contentView?.above?.layoutSubtreeIfNeeded()
+    guard actions.host === window else { return }
+    let hidden = (Theme.Size.tool - Theme.Size.toolFace) / 2
+    let left = window.frame.width - actions.convert(actions.bounds, to: nil).maxX + hidden
+    actions.addRoom(max(0, margin - left))
+  }
+
   func show(_ tool: Tool) { for (other, button) in buttons { button.isChosen = other == tool } }
 
   @objc private func toolChosen(_ sender: ToolButton) {
@@ -80,6 +89,8 @@ final class ToolBar: NSObject, NSToolbarDelegate {
 
 /// Views side by side, with a larger gap between groups.
 final class Row: NSView {
+  private var size = CGSize.zero
+
   init(_ groups: [[NSView]], label: String) {
     super.init(frame: .zero)
     var x: CGFloat = 0
@@ -93,7 +104,8 @@ final class Row: NSView {
         height = max(height, view.frame.height)
       }
     }
-    setFrameSize(CGSize(width: x, height: height))
+    size = CGSize(width: x, height: height)
+    setFrameSize(size)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(label)
@@ -102,7 +114,14 @@ final class Row: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
-  override var intrinsicContentSize: NSSize { frame.size }
+  /// Leaves `width` empty behind the last view.
+  func addRoom(_ width: CGFloat) {
+    size.width += width
+    setFrameSize(size)
+    invalidateIntrinsicContentSize()
+  }
+
+  override var intrinsicContentSize: NSSize { size }
   override func accessibilityChildren() -> [Any]? { subviews }
 }
 

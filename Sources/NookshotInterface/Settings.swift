@@ -184,7 +184,7 @@ package struct SettingsView: View {
   ) -> some View {
     SettingsRow(label) {
       Picker(label, selection: selection, content: choices).labelsHidden().pickerStyle(.menu)
-        .frame(width: Theme.Size.fieldWidth)
+        .filling().frame(width: Theme.Size.fieldWidth, alignment: .trailing)
     }
   }
 
@@ -253,11 +253,13 @@ package struct SettingsView: View {
   @ViewBuilder private var files: some View {
     SettingsSection {
       SettingsRow("Folder") {
-        Button { model.chooseFolder() } label: {
+        Button {
+          model.chooseFolder()
+        } label: {
           Text(model.preferences.folder.lastPathComponent).lineLimit(1).truncationMode(.middle)
             .frame(maxWidth: .infinity)
         }
-        .frame(width: Theme.Size.nameWidth)
+        .filling().frame(width: Theme.Size.nameWidth)
         .help(model.preferences.folder.path(percentEncoded: false))
       }
       SettingsRow("Name", note: model.exampleName) {
@@ -267,9 +269,14 @@ package struct SettingsView: View {
       SettingsRow("Fields") {
         HStack(spacing: Theme.Space.tiny) {
           ForEach(NamePattern.fields, id: \.self) { field in
-            Button(field) { model.update { $0.namePattern += field } }
+            Button {
+              model.update { $0.namePattern += field }
+            } label: {
+              Text(field).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
+            }
           }
         }
+        .controlSize(.small).filling().frame(width: Theme.Size.nameWidth)
       }
     }
     SettingsSection {
@@ -295,6 +302,13 @@ package struct SettingsView: View {
         switchControl("Window shadow", model.binding(\.windowShadow))
       }
     }
+  }
+}
+
+extension View {
+  /// Buttons and menus as wide as the room they get. Before macOS 26 they are that by themselves.
+  @ViewBuilder fileprivate func filling() -> some View {
+    if #available(macOS 26, *) { buttonSizing(.flexible) } else { self }
   }
 }
 

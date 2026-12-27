@@ -82,6 +82,9 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
     window.toolbarStyle = .unified
     var frame = window.frame
     frame.size.height += size.height - window.contentLayoutRect.height
+    let margin = window.buttonMargin
+    frame.size.width += 2 * (margin - Theme.Space.large)
+    frame.size.height += 2 * (margin - Theme.Space.large)
     window.setFrame(frame, display: false)
     let content = NSView(frame: CGRect(origin: .zero, size: window.contentLayoutRect.size))
     window.contentView = content
@@ -97,8 +100,9 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
       controls.bottomAnchor.constraint(equalTo: content.bottomAnchor),
     ])
     window.initialFirstResponder = screen
-    screen.margin = window.buttonMargin
-    controls.margin = window.buttonMargin
+    screen.margin = margin
+    controls.margin = margin
+    tools.align(to: margin, in: window)
   }
 
   private func connect() {

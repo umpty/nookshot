@@ -5,8 +5,9 @@ extension Bitmap {
   private static let leastShown: CGFloat = 0.72
   /// How much larger than on the screen a small picture may become to fill a card.
   private static let mostEnlarged: CGFloat = 1.25
-  private static let groundSide: CGFloat = 24
-  private static let groundBlur = 3
+  /// The ground starts with this many pixels in a row, and gets twice as many in each step.
+  private static let groundSide: CGFloat = 12
+  private static let groundSteps = 5
 
   /// The picture as it lies in a card of `size` points, always of that size and without anything transparent.
   ///
@@ -51,25 +52,29 @@ extension Bitmap {
 
   /// A few large soft patches in the colours of the picture, dark enough for it to stand out.
   private func drawGround(in context: CGContext, _ area: CGRect) throws {
-    let side = Self.groundSide
-    let small = try Canvas(
-      size: CGSize(width: side, height: (side * area.height / area.width).rounded()), opaque: true)
-    let bounds = CGRect(x: 0, y: 0, width: small.context.width, height: small.context.height)
-    small.context.setFillColor(gray: 0.45, alpha: 1)
-    small.context.fill(bounds)
-    small.context.interpolationQuality = .high
-    let filling = max(bounds.width / points.width, bounds.height / points.height)
-    small.context.draw(image, in: bounds.holding(points, times: filling))
-    for _ in 0..<Self.groundBlur {
-      let step = try small.image()
-      small.context.setAlpha(0.25)
-      for (x, y) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-        small.context.draw(step, in: bounds.offsetBy(dx: CGFloat(x), dy: CGFloat(y)))
+    var ground = image
+    for step in 0..<Self.groundSteps {
+      let side = Self.groundSide * CGFloat(1 << step)
+      let canvas = try Canvas(
+        size: CGSize(width: side, height: (side * area.height / area.width).rounded()),
+        opaque: true)
+      let context = canvas.context
+      let bounds = CGRect(x: 0, y: 0, width: context.width, height: context.height)
+      context.setFillColor(gray: 0.45, alpha: 1)
+      context.fill(bounds)
+      context.interpolationQuality = .high
+      // The whole picture, so that no part of it decides the colour alone.
+      context.draw(ground, in: bounds)
+      let sharp = try canvas.image()
+      // The mean of the picture and its four neighbours: a half, a third, a quarter and a fifth on top of each other.
+      for (index, (x, y)) in [(-1, 0), (1, 0), (0, -1), (0, 1)].enumerated() {
+        context.setAlpha(1 / CGFloat(index + 2))
+        context.draw(sharp, in: bounds.offsetBy(dx: CGFloat(x), dy: CGFloat(y)))
       }
-      small.context.setAlpha(1)
+      ground = try canvas.image()
     }
     // A little larger, so that the edges of the small picture stay outside.
-    context.draw(try small.image(), in: area.insetBy(dx: -area.width / 12, dy: -area.height / 12))
+    context.draw(ground, in: area.insetBy(dx: -area.width / 12, dy: -area.height / 12))
     let colors = [0.52, 0.74].map { CGColor(srgbRed: 0.04, green: 0.04, blue: 0.06, alpha: $0) }
     // SAFETY: without places for the colours there is no pointer.
     guard
@@ -100,7 +105,8 @@ extension CGRect {
   /// The same with its edges on whole pixels.
   fileprivate func aligned(to scale: CGFloat) -> CGRect {
     let (width, height) = (
-      max(1, (self.width * scale).rounded()) / scale, max(1, (self.height * scale).rounded()) / scale
+      max(1, (self.width * scale).rounded()) / scale,
+      max(1, (self.height * scale).rounded()) / scale
     )
     return CGRect(
       x: ((midX - width / 2) * scale).rounded() / scale,

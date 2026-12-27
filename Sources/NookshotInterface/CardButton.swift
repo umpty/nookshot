@@ -65,8 +65,10 @@ package final class CardButton: NSView {
       let shifted: NSColor =
         switch state {
         case .normal: fill
-        case .hovered: fill.blended(withFraction: 0.14, of: text == .white ? .black : .white) ?? fill
-        case .pressed: fill.blended(withFraction: 0.32, of: text == .white ? .black : .white) ?? fill
+        case .hovered:
+          fill.blended(withFraction: 0.14, of: text == .white ? .black : .white) ?? fill
+        case .pressed:
+          fill.blended(withFraction: 0.32, of: text == .white ? .black : .white) ?? fill
         }
       return (shifted, text)
     }

@@ -40,7 +40,7 @@ package enum CardAction: Sendable, CaseIterable {
 package final class PreviewCard: NSView, NSDraggingSource {
   private static let dragDistance: CGFloat = 4
 
-  private let controls = NSView()
+  private let controls = CardControls()
   private let veil = NSView()
   private let label = Tag()
   private var buttons: [CardAction: CardButton] = [:]
@@ -95,7 +95,9 @@ package final class PreviewCard: NSView, NSDraggingSource {
 
   package override var isFlipped: Bool { true }
   package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  package override func accessibilityChildren() -> [Any]? { CardAction.allCases.compactMap { buttons[$0] } }
+  package override func accessibilityChildren() -> [Any]? {
+    CardAction.allCases.compactMap { buttons[$0] }
+  }
 
   package override func draw(_ dirtyRect: NSRect) {
     guard let context = NSGraphicsContext.current?.cgContext else { return }
@@ -317,6 +319,11 @@ package final class PreviewCard: NSView, NSDraggingSource {
   }
 }
 
+/// Holds the buttons. Its origin is that of the card, which looks for the button below the pointer.
+private final class CardControls: NSView {
+  override var isFlipped: Bool { true }
+}
+
 extension Bitmap {
   /// The picture as it lies in a card of this application, for a display of double density.
   package func asCard(_ size: CGSize) throws -> Bitmap {
@@ -326,7 +333,9 @@ extension Bitmap {
 
 extension CGContext {
   /// Draws `picture` with round corners and a lit edge. The origin is the upper left.
-  func drawCard(_ picture: CGImage, in area: CGRect, radius: CGFloat) {
+  func drawCard(
+    _ picture: CGImage, in area: CGRect, radius: CGFloat, rim: NSColor = Theme.OnPicture.rim
+  ) {
     let half = pixel / 2
     func edge(_ inset: CGFloat) -> CGPath {
       CGPath.round(area.insetBy(dx: inset, dy: inset), radius - inset)
@@ -340,7 +349,7 @@ extension CGContext {
     draw(picture, in: area)
     restoreGState()
     addPath(edge(half))
-    setStrokeColor(Theme.OnPicture.rim.cgColor)
+    setStrokeColor(rim.cgColor)
     setLineWidth(2 * half)
     strokePath()
   }

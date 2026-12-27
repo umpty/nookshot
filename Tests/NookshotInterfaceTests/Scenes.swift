@@ -157,7 +157,8 @@ enum Scene: String, CaseIterable {
     for index in 0..<12 {
       let x = 24 + CGFloat(index) * 98
       Self.fill(
-        CGRect(x: x, y: 20, width: 32, height: 32), 0.3 + CGFloat(index) * 0.05, 0.5, 0.8, radius: 8)
+        CGRect(x: x, y: 20, width: 32, height: 32), 0.3 + CGFloat(index) * 0.05, 0.5, 0.8, radius: 8
+      )
       Self.write("Item \(index + 1)", x + 40, 28, 12)
     }
   }

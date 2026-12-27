@@ -45,7 +45,7 @@ class ToolButton: NSButton {
     let side = Theme.Size.tool
     guard look == .main else { return NSSize(width: side, height: side) }
     return NSSize(
-      width: (Theme.Size.icon + words.width + Theme.Space.wide + Theme.Space.small).rounded(.up),
+      width: (Theme.Size.icon + words.width + Theme.Space.wide + Theme.Space.tiny).rounded(.up),
       height: side)
   }
 

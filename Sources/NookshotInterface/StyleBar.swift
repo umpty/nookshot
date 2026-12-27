@@ -12,7 +12,7 @@ final class StyleBar: NSView {
 
   private let inks = Ink.allCases.map { Choice(.ink($0)) }
   private let thicknesses = Thickness.allCases.map { Choice(.thickness($0)) }
-  private let zoom = NSPopUpButton(frame: .zero, pullsDown: true)
+  private let zoom = ZoomButton(frame: .zero, pullsDown: true)
   private let notice = NSTextField(labelWithString: "")
   private let size = NSTextField(labelWithString: "")
   private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
@@ -56,7 +56,6 @@ final class StyleBar: NSView {
     cropping.spacing = Theme.Space.small
 
     zoom.isBordered = false
-    zoom.font = Theme.Face.figures
     zoom.setAccessibilityLabel("Zoom")
     notice.font = Theme.Face.label
     notice.lineBreakMode = .byTruncatingMiddle
@@ -110,6 +109,8 @@ final class StyleBar: NSView {
     guard zoom.itemTitles.first != title else { return }
     zoom.removeAllItems()
     zoom.addItem(withTitle: title)
+    zoom.invalidateIntrinsicContentSize()
+    zoom.needsDisplay = true
     let fit = NSMenuItem(title: "Fit", action: #selector(zoomChosen), keyEquivalent: "0")
     let steps = Self.zooms.map { value in
       let item = NSMenuItem(
@@ -138,6 +139,35 @@ final class StyleBar: NSView {
   @objc private func cancelCrop() { endCrop(false) }
 
   @objc private func confirmCrop() { endCrop(true) }
+}
+
+/// Says how large the picture is shown. What is seen ends where the button ends, which the one of the system does not.
+final class ZoomButton: NSPopUpButton {
+  private static let arrowScale: CGFloat = 0.8
+  /// From the edge of the square of the arrow to the arrow.
+  private static let arrowInset: CGFloat = 6 * arrowScale
+
+  private var words: Words {
+    Words(itemTitles.first ?? "", Theme.Face.figures, .labelColor)
+  }
+
+  private static var arrowWidth: CGFloat { Theme.Size.icon * arrowScale }
+
+  override var isFlipped: Bool { true }
+  override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+  override var intrinsicContentSize: NSSize {
+    NSSize(
+      width: words.width + Self.arrowWidth - Self.arrowInset, height: Theme.Size.control)
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    words.draw(in: context, bounds, .left)
+    let arrow = CGRect(
+      x: bounds.maxX - Self.arrowWidth + Self.arrowInset, y: 0, width: Self.arrowWidth,
+      height: bounds.height)
+    Icon.unfold.draw(in: context, arrow, color: .labelColor, scale: Self.arrowScale)
+  }
 }
 
 /// One colour or one thickness. It is a radio button for everybody who does not see it.

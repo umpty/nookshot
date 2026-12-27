@@ -15,7 +15,8 @@ enum Pictures {
       unsafe CGContext(
         data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
         bitsPerComponent: 8, bytesPerRow: 0,
-        space: space, bitmapInfo: (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue))
+        space: space,
+        bitmapInfo: (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue))
     context.scaleBy(x: scale, y: scale)
     return context
   }

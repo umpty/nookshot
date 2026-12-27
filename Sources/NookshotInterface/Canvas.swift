@@ -98,10 +98,13 @@ package final class Canvas: NSView {
     if isFitted { fit() } else { place() }
   }
 
+  /// The least distance of the picture to the edges.
+  var margin: CGFloat = Theme.Space.large { didSet { if isFitted { fit() } else { place() } } }
+
   /// Shows the whole picture, never larger than it was on the screen.
   package func fit() {
     isFitted = true
-    let margin = 2 * Theme.Space.large
+    let margin = 2 * margin
     let size = CGSize(width: shown.width / editor.scale, height: shown.height / editor.scale)
     let room = CGSize(width: max(1, bounds.width - margin), height: max(1, bounds.height - margin))
     zoom = min(
@@ -130,8 +133,8 @@ package final class Canvas: NSView {
 
   private func place() {
     let half = CGSize(
-      width: max(0, bounds.width / 2 - Theme.Space.large) / factor,
-      height: max(0, bounds.height / 2 - Theme.Space.large) / factor)
+      width: max(0, bounds.width / 2 - margin) / factor,
+      height: max(0, bounds.height / 2 - margin) / factor)
     func limit(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat, _ half: CGFloat) -> CGFloat {
       high - low <= 2 * half ? (low + high) / 2 : min(max(value, low + half), high - half)
     }

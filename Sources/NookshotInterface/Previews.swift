@@ -82,7 +82,8 @@ package final class Previews {
     shadow.hasShadow = false
     shadow.ignoresMouseEvents = true
     panel.title = duration == nil ? "Screenshot" : "Recording"
-    let entry = Entry(id: id, card: card, panel: panel, shadow: shadow, display: display, owner: owner)
+    let entry = Entry(
+      id: id, card: card, panel: panel, shadow: shadow, display: display, owner: owner)
     card.act = { [weak self] in self?.act($0, on: id) }
     card.file = { [weak entry] in entry?.owner?.file(of: id) }
     card.hovered = { [weak self] in self?.setKeys(for: $0 ? id : nil) }
@@ -142,6 +143,10 @@ package final class Previews {
         if !entry.isShown {
           entry.isShown = true
           enter(entry, at: frames[index].origin)
+          // One that comes back lies below the newer ones, and so does its shadow.
+          if index > 0, entry.panel.isVisible {
+            entry.panel.order(.below, relativeTo: entries[index - 1].shadow.windowNumber)
+          }
         } else {
           move(entry, to: frames[index].origin, animated: animated)
         }

@@ -162,7 +162,8 @@ final class FilmToggle: NSView {
     Words(choice.key.uppercased(), Theme.Face.key, color).draw(
       in: context,
       CGRect(
-        x: 0, y: Theme.Space.tiny + Theme.Size.icon, width: bounds.width, height: Theme.Space.medium)
+        x: 0, y: Theme.Space.tiny + Theme.Size.icon, width: bounds.width, height: Theme.Space.medium
+      )
     )
   }
 
