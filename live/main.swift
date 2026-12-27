@@ -556,6 +556,13 @@ func scenario() {
   NSPasteboard.general.clearContents()
   mouse(.mouseMoved, CGPoint(x: 900, y: 300))
   wait(0.5)
+  // The capture that made the system ask was never closed before the application was killed.
+  let names = (try? FileManager.default.contentsOfDirectory(atPath: historyFolder.path)) ?? []
+  let kept = names.filter { UUID(uuidString: $0) != nil }.count
+  check(
+    "what nobody closed is there again after a start", previews().count == kept,
+    "\(previews().count) of \(kept)")
+  closePreviews()
 
   // The first picture of a session is slower, so measure from the second on.
   var times: [Double] = []
