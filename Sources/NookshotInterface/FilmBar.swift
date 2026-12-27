@@ -36,13 +36,13 @@ package enum FilmSwitch: String, CaseIterable, Sendable {
     }
   }
 
-  func symbol(isOn: Bool) -> String? {
+  func icon(isOn: Bool) -> Icon {
     switch self {
-    case .gif: nil
-    case .systemSound: isOn ? "speaker.wave.2.fill" : "speaker.slash.fill"
-    case .microphone: isOn ? "mic.fill" : "mic.slash.fill"
-    case .pointer: "cursorarrow"
-    case .clicks: "cursorarrow.click"
+    case .gif: .gif
+    case .systemSound: isOn ? .sound : .soundOff
+    case .microphone: isOn ? .microphone : .microphoneOff
+    case .pointer: .pointer
+    case .clicks: .click
     }
   }
 }
@@ -76,24 +76,22 @@ extension FilmOptions {
 }
 
 /// The choices on the overlay. Each has a key, and none takes the keyboard away from it.
-final class FilmBar: NSView {
+package final class FilmBar: NSView {
   private var toggles: [FilmToggle] = []
 
   init(choose: @escaping (FilmSwitch) -> Void) {
-    let step = Theme.Size.titleBar
+    let cell = Theme.Size.choice
+    let gap = Theme.Space.tiny
     let count = CGFloat(FilmSwitch.allCases.count)
     super.init(
       frame: CGRect(
-        x: 0, y: 0, width: count * step + (count + 1) * Theme.Space.tiny,
-        height: Theme.Size.bar + 2 * Theme.Space.tiny))
+        x: 0, y: 0, width: count * cell.width + (count + 1) * gap, height: cell.height + 2 * gap))
     wantsLayer = true
-    layer?.backgroundColor = Theme.OnPicture.tag.cgColor
+    layer?.backgroundColor = Theme.OnPicture.plate.cgColor
     layer?.cornerRadius = Theme.Radius.card
     for (index, choice) in FilmSwitch.allCases.enumerated() {
       let toggle = FilmToggle(choice) { choose(choice) }
-      toggle.setFrameOrigin(
-        CGPoint(
-          x: Theme.Space.tiny + CGFloat(index) * (step + Theme.Space.tiny), y: Theme.Space.tiny))
+      toggle.setFrameOrigin(CGPoint(x: gap + CGFloat(index) * (cell.width + gap), y: gap))
       addSubview(toggle)
       toggles.append(toggle)
     }
@@ -102,11 +100,12 @@ final class FilmBar: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
-  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
-  override func mouseDown(with event: NSEvent) {}
-  override func mouseUp(with event: NSEvent) {}
-  override func mouseDragged(with event: NSEvent) {}
+  package override var isFlipped: Bool { true }
+  package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  package override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+  package override func mouseDown(with event: NSEvent) {}
+  package override func mouseUp(with event: NSEvent) {}
+  package override func mouseDragged(with event: NSEvent) {}
 
   func show(_ film: FilmOptions) {
     for toggle in toggles {
@@ -115,36 +114,17 @@ final class FilmBar: NSView {
   }
 }
 
-/// One choice, with its key below it.
+/// One choice: a symbol, and below it the key, both in the same places in every cell.
 final class FilmToggle: NSView {
   let choice: FilmSwitch
   private let press: () -> Void
-  private let image = NSImageView()
-  private let word = NSTextField(labelWithString: "")
-  private let key = NSTextField(labelWithString: "")
+  private var isOn = false
+  private var isPossible = true
 
   init(_ choice: FilmSwitch, press: @escaping () -> Void) {
     self.choice = choice
     self.press = press
-    super.init(
-      frame: CGRect(x: 0, y: 0, width: Theme.Size.titleBar, height: Theme.Size.bar))
-    wantsLayer = true
-    layer?.cornerRadius = Theme.Radius.small + 2
-    let upper = CGRect(
-      x: 0, y: Theme.Space.large, width: bounds.width, height: Theme.Size.icon - Theme.Space.tiny)
-    image.frame = upper
-    word.frame = upper
-    word.font = Theme.Face.label
-    word.alignment = .center
-    word.stringValue = choice.symbol(isOn: true) == nil ? choice.label : ""
-    key.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Theme.Space.large)
-    key.font = Theme.Face.key
-    key.alignment = .center
-    key.stringValue = choice.key.uppercased()
-    for view in [image, word, key] as [NSView] {
-      view.setAccessibilityElement(false)
-      addSubview(view)
-    }
+    super.init(frame: CGRect(origin: .zero, size: Theme.Size.choice))
     toolTip = "\(choice.label)  \(choice.key.uppercased())"
     setAccessibilityElement(true)
     setAccessibilityRole(.checkBox)
@@ -154,19 +134,36 @@ final class FilmToggle: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
+  override var isFlipped: Bool { true }
+
   func show(isOn: Bool, isPossible: Bool) {
-    if let symbol = choice.symbol(isOn: isOn) {
-      image.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
-    }
-    let color = isOn ? Theme.OnPicture.buttonText : Theme.OnPicture.off
-    image.contentTintColor = color
-    word.textColor = color
-    key.textColor = color
-    alphaValue = isPossible ? 1 : 0.4
-    layer?.backgroundColor = isOn ? Theme.OnPicture.button.cgColor : nil
+    self.isOn = isOn
+    self.isPossible = isPossible
+    needsDisplay = true
     setAccessibilityValue(isOn)
     setAccessibilityEnabled(isPossible)
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    let main = Theme.Accent.main
+    let color = isOn ? main.text : Theme.OnPicture.text.withAlphaComponent(isPossible ? 0.86 : 0.4)
+    if isOn {
+      let radius = Theme.Radius.card - Theme.Space.tiny
+      context.addPath(
+        CGPath.round(bounds, radius))
+      context.setFillColor(main.fill.cgColor)
+      context.fillPath()
+    }
+    choice.icon(isOn: isOn).draw(
+      in: context,
+      CGRect(x: 0, y: Theme.Space.tiny, width: bounds.width, height: Theme.Size.icon),
+      color: color)
+    Words(choice.key.uppercased(), Theme.Face.key, color).draw(
+      in: context,
+      CGRect(
+        x: 0, y: Theme.Space.tiny + Theme.Size.icon, width: bounds.width, height: Theme.Space.medium)
+    )
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }

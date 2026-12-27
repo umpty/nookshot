@@ -1,39 +1,42 @@
-import AppKit
+package import AppKit
 
 /// A button that is drawn on a picture. The card below it follows the mouse, so that a drag may start on a button too.
-final class CardButton: NSView {
-  enum Kind {
-    case text(String)
-    case symbol(String, label: String)
+package final class CardButton: NSView {
+  package enum Face {
+    case word(String)
+    case icon(Icon, label: String)
+  }
+
+  package enum State: CaseIterable {
+    case normal
+    case hovered
+    case pressed
   }
 
   let label: String
+  private let face: Face
+  private let isMain: Bool
+  private let isDangerous: Bool
   private let action: () -> Void
-  private let text = CATextLayer()
 
-  var isHovered = false { didSet { if isHovered != oldValue { recolor() } } }
-  var isPressed = false { didSet { if isPressed != oldValue { recolor() } } }
+  package var state = State.normal { didSet { if state != oldValue { needsDisplay = true } } }
 
-  init(_ kind: Kind, key: String, action: @escaping () -> Void) {
+  /// The `isMain` one is what most people want most of the time.
+  package init(
+    _ face: Face, key: String, isMain: Bool = false, isDangerous: Bool = false,
+    action: @escaping () -> Void
+  ) {
+    self.face = face
+    self.isMain = isMain
+    self.isDangerous = isDangerous
     self.action = action
-    let size: CGSize
-    switch kind {
-    case .text(let title):
-      label = title
-      size = CGSize(width: Theme.Size.buttonWidth, height: Theme.Size.button)
-    case .symbol(_, let title):
-      label = title
-      size = CGSize(width: Theme.Size.icon, height: Theme.Size.icon)
+    switch face {
+    case .word(let title), .icon(_, let title): label = title
     }
-    super.init(frame: CGRect(origin: .zero, size: size))
+    super.init(
+      frame: CGRect(x: 0, y: 0, width: Theme.Size.control, height: Theme.Size.control))
     wantsLayer = true
-    layer?.cornerRadius = size.height / 2
-    switch kind {
-    case .text(let title): addText(title)
-    case .symbol(let name, _): addSymbol(name)
-    }
-    recolor()
-    toolTip = "\(label) \(key)"
+    toolTip = "\(label)  \(key)"
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     setAccessibilityLabel(label)
@@ -42,53 +45,50 @@ final class CardButton: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
-  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  package override var isFlipped: Bool { true }
+  package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  package override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  override func accessibilityPerformPress() -> Bool {
+  package override func accessibilityPerformPress() -> Bool {
     action()
     return true
   }
 
   func press() { action() }
 
-  private func addText(_ title: String) {
-    let font = Theme.Face.label
-    let height = (title as NSString).size(withAttributes: [.font: font]).height.rounded(.up)
-    text.string = title
-    text.font = font
-    text.fontSize = font.pointSize
-    text.alignmentMode = .center
-    text.foregroundColor = Theme.OnPicture.buttonText.cgColor
-    text.frame = CGRect(
-      x: 0, y: ((bounds.height - height) / 2).rounded(), width: bounds.width, height: height)
-    layer?.addSublayer(text)
+  /// The colours of a state. The main button has the accent, a dangerous one shows it before it is pressed.
+  package static func colors(_ state: State, isMain: Bool, isDangerous: Bool)
+    -> (plate: NSColor, text: NSColor)
+  {
+    if isMain {
+      let (fill, text) = Theme.Accent.main
+      let shifted: NSColor =
+        switch state {
+        case .normal: fill
+        case .hovered: fill.blended(withFraction: 0.14, of: text == .white ? .black : .white) ?? fill
+        case .pressed: fill.blended(withFraction: 0.32, of: text == .white ? .black : .white) ?? fill
+        }
+      return (shifted, text)
+    }
+    let plate: NSColor =
+      switch state {
+      case .normal: Theme.OnPicture.plate
+      case .hovered: isDangerous ? Theme.OnPicture.danger : Theme.OnPicture.plateHover
+      case .pressed:
+        isDangerous
+          ? Theme.OnPicture.danger.blended(withFraction: 0.3, of: .black) ?? Theme.OnPicture.danger
+          : Theme.OnPicture.platePressed
+      }
+    return (plate, Theme.OnPicture.text)
   }
 
-  private func addSymbol(_ name: String) {
-    let configuration = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-    let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-      .withSymbolConfiguration(configuration)
-    let view = NSImageView(frame: bounds)
-    view.image = symbol
-    view.contentTintColor = Theme.OnPicture.buttonText
-    view.setAccessibilityElement(false)
-    addSubview(view)
-  }
-
-  private func recolor() {
-    let color =
-      isPressed
-      ? Theme.OnPicture.buttonPressed
-      : isHovered ? Theme.OnPicture.buttonHover : Theme.OnPicture.button
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    layer?.backgroundColor = color.cgColor
-    CATransaction.commit()
-  }
-
-  override func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-    if let scale = host?.backingScaleFactor { text.contentsScale = scale }
+  package override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    let (plate, text) = Self.colors(state, isMain: isMain, isDangerous: isDangerous)
+    context.fillPlate(bounds, plate)
+    switch face {
+    case .word(let title): Words(title, Theme.Face.label, text).draw(in: context, bounds)
+    case .icon(let icon, _): icon.draw(in: context, bounds, color: text, scale: 0.8)
+    }
   }
 }

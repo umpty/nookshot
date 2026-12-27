@@ -94,25 +94,31 @@ package struct PermissionView: View {
   package init(model: PermissionModel) { self.model = model }
 
   package var body: some View {
-    VStack(spacing: Theme.Space.large) {
-      Image(
-        systemName: model.state == .allowed
-          ? "checkmark.circle.fill" : "rectangle.dashed.badge.record"
-      )
-      .font(.system(size: Theme.Space.wide * 2))
-      .foregroundStyle(
-        model.state == .allowed ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary)
-      )
-      .accessibilityHidden(true)
-      Text(model.title).font(.headline).multilineTextAlignment(.center)
-      Button(model.button) { Task { await model.proceed() } }
-        .controlSize(.large).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-      if model.state == .asked {
-        Button("Open Settings") { model.openSettings() }.buttonStyle(.link)
+    VStack(spacing: Theme.Space.wide) {
+      Image(nsImage: Logo.image(side: Theme.Size.mark)).accessibilityHidden(true)
+      Text(model.title).font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.center)
+      VStack(spacing: Theme.Space.medium) {
+        Button(model.button) { Task { await model.proceed() } }
+          .buttonStyle(MainButtonStyle()).keyboardShortcut(.defaultAction)
+        if model.state == .asked {
+          Button("Open Settings") { model.openSettings() }.buttonStyle(.link)
+        }
       }
     }
-    .padding(Theme.Space.wide)
+    .padding(Theme.Space.huge)
     .frame(width: Theme.Size.permissionWidth)
+  }
+}
+
+/// The one thing to do in a window. It has the accent also while another program is in front.
+private struct MainButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    let colors = CardButton.colors(
+      configuration.isPressed ? .pressed : .normal, isMain: true, isDangerous: false)
+    configuration.label.font(.system(size: 13, weight: .medium))
+      .foregroundStyle(Color(nsColor: colors.text))
+      .frame(minWidth: Theme.Size.fieldWidth, minHeight: Theme.Size.mainButton)
+      .background(Color(nsColor: colors.plate), in: .rect(cornerRadius: Theme.Radius.control))
   }
 }
 

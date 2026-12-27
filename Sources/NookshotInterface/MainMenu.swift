@@ -10,7 +10,8 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   private let recent = NSMenu()
   private let store: PreferencesStore
   private let shortcuts: Shortcuts
-  private var entries: [History.Entry] = []
+  private var pictures: [UUID: CGImage] = [:]
+  package private(set) var entries: [History.Entry] = []
 
   package var take: (Action) -> Void = { _ in }
   package var reopen: (History.Entry) -> Void = { _ in }
@@ -52,10 +53,15 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     recentItem.isEnabled = !entries.isEmpty
     recent.removeAllItems()
     for entry in entries {
-      let item = item(entry.title, #selector(reopenItem))
+      let picture = pictures[entry.id].map { Self.image($0) }
+      let item = item(entry.time, #selector(reopenItem))
+      item.subtitle = entry.kind
+      item.image = picture
       item.representedObject = entry.id
       recent.addItem(item)
-      let other = self.item("Delete \(entry.title)", #selector(deleteItem))
+      let other = self.item("Delete", #selector(deleteItem))
+      other.subtitle = entry.kind
+      other.image = picture
       other.representedObject = entry.id
       other.isAlternate = true
       other.keyEquivalentModifierMask = .option
@@ -75,6 +81,17 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     quit.target = nil
     quit.keyEquivalent = "q"
     menu.addItem(quit)
+  }
+
+  /// The small pictures of the entries, which come a moment later.
+  package func setPictures(_ pictures: [UUID: CGImage]) { self.pictures = pictures }
+
+  private static func image(_ picture: CGImage) -> NSImage {
+    NSImage(size: Theme.Size.recent, flipped: true) { area in
+      NSGraphicsContext.current?.cgContext.drawCard(
+        picture, in: area, radius: Theme.Radius.inner)
+      return true
+    }
   }
 
   private func item(_ title: String, _ action: Selector?) -> NSMenuItem {
@@ -105,11 +122,19 @@ package final class MainMenu: NSObject, NSMenuDelegate {
 }
 
 extension History.Entry {
-  /// What a list calls this capture.
-  package var title: String {
-    let time = date.formatted(date: .abbreviated, time: .shortened)
-    if isDamaged { return "Not readable  \(time)" }
-    return [application, time, film?.duration?.clock].compactMap(\.self).joined(separator: "  ")
+  /// When it was taken. The day is only named when it is not this one.
+  package var time: String {
+    Calendar.current.isDateInToday(date)
+      ? date.formatted(date: .omitted, time: .shortened)
+      : date.formatted(date: .abbreviated, time: .shortened)
+  }
+
+  /// What it is, and where it is from.
+  package var kind: String {
+    if isDamaged { return "Not readable" }
+    let place = application.map { " from \($0)" } ?? ""
+    guard let duration = film?.duration else { return "Screenshot\(place)" }
+    return "Recording\(place), \(duration.clock)"
   }
 }
 
@@ -141,60 +166,68 @@ package enum WindowMenus {
   }
 }
 
-/// The face of the logo, for the menu bar.
+/// The mark of the application in its colours.
+@MainActor
+enum Logo {
+  static func image(side: CGFloat) -> NSImage {
+    NSImage(size: NSSize(width: side, height: side), flipped: true) { bounds in
+      guard let context = NSGraphicsContext.current?.cgContext else { return false }
+      context.scaleBy(x: bounds.width / 512, y: bounds.height / 512)
+      context.addPath(.round(CGRect(x: 0, y: 0, width: 512, height: 512), 96))
+      context.setFillColor(CGColor(srgbRed: 0x4f / 255, green: 0x9d / 255, blue: 1, alpha: 1))
+      context.fillPath()
+      context.setFillColor(gray: 0x11 / 255, alpha: 1)
+      context.setStrokeColor(gray: 0x11 / 255, alpha: 1)
+      context.setLineWidth(36)
+      context.strokeEllipse(in: CGRect(x: 138, y: 146, width: 100, height: 100))
+      context.fillEllipse(in: CGRect(x: 173, y: 181, width: 30, height: 30))
+      context.addPath(.round(CGRect(x: 292, y: 176, width: 88, height: 40), 20))
+      context.addPath(.round(CGRect(x: 132, y: 304, width: 248, height: 88), 44))
+      context.fillPath()
+      return true
+    }
+  }
+}
+
+/// The face of the mark for the menu bar. Every edge lies on a whole point, so that it is sharp on every display.
 @MainActor
 package enum StatusIcon {
   private static let side: CGFloat = 18
-  /// The square of the logo that holds the face.
-  private static let face = NSRect(x: 112, y: 116, width: 288, height: 288)
+  private static let dot: CGFloat = 10
 
-  /// The red dot while a recording goes on.
+  package static func menuBarIcon() -> NSImage {
+    let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+      guard let context = NSGraphicsContext.current?.cgContext else { return false }
+      context.setLineWidth(2)
+      context.strokeEllipse(in: CGRect(x: 2, y: 3, width: 6, height: 6))
+      context.fillEllipse(in: CGRect(x: 4, y: 5, width: 2, height: 2))
+      context.addPath(.round(CGRect(x: 11, y: 5, width: 6, height: 2), 1))
+      context.addPath(.round(CGRect(x: 2, y: 12, width: 14, height: 4), 2))
+      context.fillPath()
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Nookshot"
+    return image
+  }
+
+  /// The red dot while a recording goes on, and beside it a microphone when that is on.
   package static func recordingIcon(hasMicrophone: Bool = false) -> NSImage {
-    let microphone =
-      hasMicrophone
-      ? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)?
-        .withSymbolConfiguration(
-          .init(pointSize: 12, weight: .medium).applying(.init(paletteColors: [.labelColor])))
-      : nil
-    let room = microphone.map { $0.size.width.rounded(.up) + Theme.Space.tiny } ?? 0
-    let image = NSImage(size: NSSize(width: side + room, height: side), flipped: false) { bounds in
-      Theme.OnPicture.record.setFill()
-      NSBezierPath(
-        ovalIn: NSRect(x: 0, y: 0, width: side, height: side).insetBy(dx: side / 4, dy: side / 4)
-      ).fill()
-      if let microphone {
-        microphone.draw(
-          at: NSPoint(x: side, y: ((bounds.height - microphone.size.height) / 2).rounded()),
-          from: .zero, operation: .sourceOver, fraction: 1)
+    let width = hasMicrophone ? side + Theme.Space.large : side
+    let image = NSImage(size: NSSize(width: width, height: side), flipped: true) { bounds in
+      guard let context = NSGraphicsContext.current?.cgContext else { return false }
+      let inset = (side - dot) / 2
+      context.setFillColor(Theme.OnPicture.record.cgColor)
+      context.fillEllipse(in: CGRect(x: inset, y: inset, width: dot, height: dot))
+      if hasMicrophone {
+        Icon.microphone.draw(
+          in: context, CGRect(x: side - 2, y: 0, width: side, height: side), color: .labelColor,
+          scale: 0.9)
       }
       return true
     }
     image.accessibilityDescription =
       hasMicrophone ? "Stop recording, microphone is on" : "Stop recording"
-    return image
-  }
-
-  package static func menuBarIcon() -> NSImage {
-    let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { bounds in
-      let place = NSAffineTransform()
-      place.scale(by: bounds.width / face.width)
-      place.translateX(by: -face.minX, yBy: -face.minY)
-      place.concat()
-      NSColor.black.set()
-      let eye = NSBezierPath(ovalIn: NSRect(x: 138, y: 146, width: 100, height: 100))
-      eye.lineWidth = 36
-      eye.stroke()
-      NSBezierPath(ovalIn: NSRect(x: 173, y: 181, width: 30, height: 30)).fill()
-      NSBezierPath(
-        roundedRect: NSRect(x: 292, y: 176, width: 88, height: 40), xRadius: 20, yRadius: 20
-      ).fill()
-      NSBezierPath(
-        roundedRect: NSRect(x: 132, y: 304, width: 248, height: 88), xRadius: 44, yRadius: 44
-      ).fill()
-      return true
-    }
-    image.isTemplate = true
-    image.accessibilityDescription = "Nookshot"
     return image
   }
 }

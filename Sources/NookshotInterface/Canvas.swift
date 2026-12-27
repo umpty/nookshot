@@ -59,7 +59,7 @@ package final class Canvas: NSView {
   package override var acceptsFirstResponder: Bool { true }
   package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   package override var wantsUpdateLayer: Bool { true }
-  package override func updateLayer() { layer?.backgroundColor = Theme.Canvas.background.cgColor }
+  package override func updateLayer() { layer?.backgroundColor = Theme.Window.background.cgColor }
 
   // MARK: Position
 
@@ -191,8 +191,8 @@ package final class Canvas: NSView {
 
   private func paintSelection(in context: CGContext) {
     guard entry == nil else { return }
-    context.setStrokeColor(Theme.Canvas.selection.cgColor)
-    context.setLineWidth(Theme.Size.line)
+    context.setStrokeColor(Theme.Window.selection.cgColor)
+    context.setLineWidth(Theme.Line.mark)
     for mark in editor.selectedMarks where mark.handles != [.start, .end] {
       context.stroke(toView(mark.frame(scale: editor.scale)))
     }
@@ -205,11 +205,11 @@ package final class Canvas: NSView {
   private func paintHandle(at point: CGPoint, in context: CGContext) {
     let size = Theme.Size.handle
     let area = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
-    context.setFillColor(Theme.Canvas.handle.cgColor)
+    context.setFillColor(Theme.Window.handle.cgColor)
     context.fillEllipse(in: area)
-    context.setStrokeColor(Theme.Canvas.selection.cgColor)
-    context.setLineWidth(1.5 * Theme.Size.line)
-    context.strokeEllipse(in: area)
+    context.setStrokeColor(Theme.Window.selection.cgColor)
+    context.setLineWidth(Theme.Line.mark)
+    context.strokeEllipse(in: area.insetBy(dx: Theme.Line.mark / 2, dy: Theme.Line.mark / 2))
   }
 
   private func paintCrop(_ crop: CGRect, in context: CGContext) {
@@ -217,11 +217,11 @@ package final class Canvas: NSView {
     context.saveGState()
     context.addRect(toView(shown))
     context.addRect(area)
-    context.setFillColor(Theme.Canvas.shade.cgColor)
+    context.setFillColor(Theme.Window.shade.cgColor)
     context.fillPath(using: .evenOdd)
     context.restoreGState()
-    context.setStrokeColor(Theme.Canvas.handle.cgColor)
-    context.setLineWidth(Theme.Size.line)
+    context.setStrokeColor(Theme.Window.handle.cgColor)
+    context.setLineWidth(Theme.Line.mark)
     context.stroke(area)
     for handle in Handle.allCases where handle != .start && handle != .end {
       paintHandle(at: handle.position(on: area), in: context)
@@ -597,7 +597,7 @@ private final class TextEntry: NSObject, NSTextViewDelegate {
     view.isRichText = false
     view.allowsUndo = true
     view.textColor = NSColor(cgColor: ink.color)
-    view.insertionPointColor = Theme.Canvas.selection
+    view.insertionPointColor = Theme.Window.selection
     view.textContainerInset = .zero
     view.container?.lineFragmentPadding = 0
     view.container?.widthTracksTextView = false

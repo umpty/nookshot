@@ -32,20 +32,12 @@ package struct PreviewStack: Sendable {
 }
 
 extension PreviewSize {
-  /// The largest and the smallest size of a preview in points.
-  package var limits: (largest: CGSize, smallest: CGSize) {
+  /// The one size of every preview in points.
+  package var card: CGSize {
     switch self {
-    case .small: (CGSize(width: 176, height: 132), CGSize(width: 176, height: 96))
-    case .medium: (CGSize(width: 232, height: 174), CGSize(width: 232, height: 112))
-    case .large: (CGSize(width: 320, height: 240), CGSize(width: 320, height: 144))
+    case .small: CGSize(width: 176, height: 112)
+    case .medium: CGSize(width: 236, height: 148)
+    case .large: CGSize(width: 320, height: 200)
     }
-  }
-
-  /// The size of the preview of a picture of `points`.
-  package func card(for points: CGSize) -> CGSize {
-    let (largest, smallest) = limits
-    guard points.width > 0, points.height > 0 else { return smallest }
-    let height = (largest.width * points.height / points.width).rounded()
-    return CGSize(width: largest.width, height: min(largest.height, max(smallest.height, height)))
   }
 }

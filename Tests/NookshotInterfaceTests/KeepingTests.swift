@@ -222,7 +222,7 @@ import Testing
       for _ in 0..<3 { await bench.capturer.take(.screen) }
       await bench.captures.settle()
       let entries = await bench.history.entries
-      let library = Library(history: bench.history)
+      let library = Library(thumbnails: Thumbnails(history: bench.history))
       library.show(entries)
       var opened: [UUID] = []
       var deleted: [UUID] = []

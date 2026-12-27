@@ -21,19 +21,22 @@ package final class Previews {
     package let id: UUID
     package let card: PreviewCard
     let panel: NSPanel
+    /// Lies below the panel and lets the mouse through, which a shadow of the panel itself would not.
+    package let shadow: NSPanel
     let display: CGDirectDisplayID
     fileprivate weak var owner: (any PreviewOwner)?
     /// Whether there is room for it.
     package fileprivate(set) var isShown = false
 
     init(
-      id: UUID, card: PreviewCard, panel: NSPanel, display: CGDirectDisplayID,
+      id: UUID, card: PreviewCard, panel: NSPanel, shadow: NSPanel, display: CGDirectDisplayID,
       owner: any PreviewOwner
     ) {
       self.id = id
       self.owner = owner
       self.card = card
       self.panel = panel
+      self.shadow = shadow
       self.display = display
     }
   }
@@ -61,21 +64,25 @@ package final class Previews {
   }
 
   package func show(
-    id: UUID, thumbnail: Bitmap, duration: Double? = nil, on display: CGDirectDisplayID,
+    id: UUID, picture: Bitmap, duration: Double? = nil, on display: CGDirectDisplayID,
     owner: any PreviewOwner
   ) {
     let preferences = preferences()
     let stack = PreviewStack(side: preferences.previewSide)
-    let size = preferences.previewSize.card(for: thumbnail.points)
+    let size = picture.points
     let card = PreviewCard(
-      size: size, thumbnail: thumbnail, duration: duration, stack: stack,
-      keys: keys().mapValues(\.label))
+      picture: picture, duration: duration, stack: stack, keys: keys().mapValues(\.label))
     let panel = QuietPanel(
       frame: CGRect(origin: .zero, size: size), level: Theme.Layer.preview, takesKeys: false)
     panel.contentView = card
-    panel.hasShadow = true
+    panel.hasShadow = false
+    let shadow = QuietPanel(
+      frame: CardShadow.frame(around: panel.frame), level: Theme.Layer.preview, takesKeys: false)
+    shadow.contentView = CardShadow()
+    shadow.hasShadow = false
+    shadow.ignoresMouseEvents = true
     panel.title = duration == nil ? "Screenshot" : "Recording"
-    let entry = Entry(id: id, card: card, panel: panel, display: display, owner: owner)
+    let entry = Entry(id: id, card: card, panel: panel, shadow: shadow, display: display, owner: owner)
     card.act = { [weak self] in self?.act($0, on: id) }
     card.file = { [weak entry] in entry?.owner?.file(of: id) }
     card.hovered = { [weak self] in self?.setKeys(for: $0 ? id : nil) }
@@ -111,20 +118,7 @@ package final class Previews {
     guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
     let entry = entries.remove(at: index)
     setKeys(for: nil)
-    let outside = outside(entry)
-    if entry.panel.isVisible, !Theme.reducesMotion {
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = Theme.Duration.leave
-        context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        entry.panel.animator().setFrame(
-          CGRect(origin: outside, size: entry.panel.frame.size), display: true)
-        entry.panel.animator().alphaValue = 0
-      } completionHandler: {
-        MainActor.assumeIsolated { entry.panel.close() }
-      }
-    } else {
-      entry.panel.close()
-    }
+    leave(entry)
     arrange(animated: true)
     if tellsOwner { entry.owner?.previewClosed(id) }
     changed()
@@ -142,14 +136,12 @@ package final class Previews {
         // One without room waits, and comes back when others are gone.
         guard index < frames.count else {
           entry.isShown = false
-          entry.panel.orderOut(nil)
+          hide(entry)
           continue
         }
         if !entry.isShown {
           entry.isShown = true
-          entry.panel.setFrame(frames[index], display: false)
-          if entry === entering || animated { enter(entry) }
-          place(entry.panel)
+          enter(entry, at: frames[index].origin)
         } else {
           move(entry, to: frames[index].origin, animated: animated)
         }
@@ -157,28 +149,73 @@ package final class Previews {
     }
   }
 
-  private func enter(_ entry: Entry) {
-    guard !Theme.reducesMotion else { return }
+  // MARK: Movement
+
+  /// Comes in from the side where it will leave.
+  private func enter(_ entry: Entry, at origin: CGPoint) {
+    let moves = !Theme.reducesMotion
+    entry.panel.setFrameOrigin(moves ? beside(origin) : origin)
+    entry.shadow.setFrameOrigin(CardShadow.frame(around: entry.panel.frame).origin)
+    place(entry.panel)
+    guard entry.panel.isVisible else { return entry.panel.setFrameOrigin(origin) }
+    entry.panel.addChildWindow(entry.shadow, ordered: .below)
+    guard moves else { return }
     entry.panel.alphaValue = 0
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = Theme.Duration.enter
-      context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    entry.shadow.alphaValue = 0
+    animate(Theme.Duration.enter, Theme.Curve.enter) {
+      entry.panel.animator().setFrame(
+        CGRect(origin: origin, size: entry.panel.frame.size), display: true)
       entry.panel.animator().alphaValue = 1
+      entry.shadow.animator().alphaValue = 1
     }
+  }
+
+  private func leave(_ entry: Entry) {
+    guard entry.panel.isVisible, !Theme.reducesMotion else { return hide(entry, forGood: true) }
+    let outside = beside(entry.panel.frame.origin)
+    animate(Theme.Duration.leave, Theme.Curve.leave) {
+      entry.panel.animator().setFrame(
+        CGRect(origin: outside, size: entry.panel.frame.size), display: true)
+      entry.panel.animator().alphaValue = 0
+      entry.shadow.animator().alphaValue = 0
+    } then: { [weak self] in
+      self?.hide(entry, forGood: true)
+    }
+  }
+
+  private func hide(_ entry: Entry, forGood: Bool = false) {
+    entry.panel.removeChildWindow(entry.shadow)
+    for panel in [entry.shadow, entry.panel] { forGood ? panel.close() : panel.orderOut(nil) }
   }
 
   private func move(_ entry: Entry, to origin: CGPoint, animated: Bool) {
     guard entry.panel.frame.origin != origin else { return }
-    if animated, entry.panel.isVisible, !Theme.reducesMotion {
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = Theme.Duration.enter
-        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        entry.panel.animator().setFrame(
-          CGRect(origin: origin, size: entry.panel.frame.size), display: true)
-      }
-    } else {
-      entry.panel.setFrameOrigin(origin)
+    guard animated, entry.panel.isVisible, !Theme.reducesMotion else {
+      return entry.panel.setFrameOrigin(origin)
     }
+    animate(Theme.Duration.enter, Theme.Curve.enter) {
+      entry.panel.animator().setFrame(
+        CGRect(origin: origin, size: entry.panel.frame.size), display: true)
+    }
+  }
+
+  private func animate(
+    _ duration: Double, _ curve: CAMediaTimingFunction, _ changes: () -> Void,
+    then: @escaping @MainActor () -> Void = {}
+  ) {
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = duration
+      context.timingFunction = curve
+      changes()
+    } completionHandler: {
+      MainActor.assumeIsolated { then() }
+    }
+  }
+
+  /// A little to the side of `origin`, on the way out of the screen.
+  private func beside(_ origin: CGPoint) -> CGPoint {
+    let step = preferences().previewSide == .left ? -Theme.Space.huge : Theme.Space.huge
+    return CGPoint(x: origin.x + step, y: origin.y)
   }
 
   private func slide(_ entry: Entry, by distance: CGFloat) {
@@ -187,12 +224,6 @@ package final class Previews {
       preferences().previewSide == .left
       ? area.minX + PreviewStack.margin : area.maxX - PreviewStack.margin - entry.panel.frame.width
     entry.panel.setFrameOrigin(CGPoint(x: rest + distance, y: entry.panel.frame.minY))
-  }
-
-  private func outside(_ entry: Entry) -> CGPoint {
-    let distance = entry.panel.frame.width / 2
-    let step = preferences().previewSide == .left ? -distance : distance
-    return CGPoint(x: entry.panel.frame.minX + step, y: entry.panel.frame.minY)
   }
 
   /// While the pointer is on a card its keys work, without taking the keyboard from the program in use.
@@ -216,6 +247,40 @@ package final class Previews {
       return free.map { (action, $0) }
     }
     return Dictionary(uniqueKeysWithValues: pairs)
+  }
+}
+
+/// The shadow of a card, without what the card covers.
+package final class CardShadow: NSView {
+  package static func frame(around card: CGRect) -> CGRect {
+    card.insetBy(dx: -Theme.Shadow.room, dy: -Theme.Shadow.room)
+  }
+
+  package override func draw(_ dirtyRect: NSRect) {
+    guard let context = NSGraphicsContext.current?.cgContext else { return }
+    let card = bounds.insetBy(dx: Theme.Shadow.room, dy: Theme.Shadow.room)
+    let radius = Theme.Radius.card
+    let pixel = context.pixel
+    let edge = CGPath.round(card, radius)
+    context.addRect(bounds)
+    context.addPath(edge)
+    context.clip(using: .evenOdd)
+    for shadow in [Theme.Shadow.far, Theme.Shadow.close] {
+      context.saveGState()
+      // Shadows are measured in pixels, whatever the scale is.
+      context.setShadow(
+        offset: CGSize(width: 0, height: -shadow.drop / pixel), blur: shadow.blur / pixel,
+        color: CGColor(gray: 0, alpha: shadow.alpha))
+      context.setFillColor(gray: 0, alpha: 1)
+      context.addPath(edge)
+      context.fillPath()
+      context.restoreGState()
+    }
+    context.addPath(
+      CGPath.round(card.insetBy(dx: -pixel / 2, dy: -pixel / 2), radius + pixel / 2))
+    context.setStrokeColor(Theme.OnPicture.ring.cgColor)
+    context.setLineWidth(pixel)
+    context.strokePath()
   }
 }
 

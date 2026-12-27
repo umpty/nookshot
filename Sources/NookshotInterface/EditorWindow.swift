@@ -112,6 +112,7 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
       bar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
     ])
     window.initialFirstResponder = canvas
+    bar.margin = window.buttonMargin
     connect()
     refresh()
   }

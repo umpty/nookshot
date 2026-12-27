@@ -124,9 +124,9 @@ package final class Captures: PreviewOwner {
   private func show(_ job: Job, on display: CGDirectDisplayID) async throws {
     let id = job.entry.id
     jobs[id] = job
-    let thumbnail = try await Self.thumbnail(
-      picture(of: job), job.drawing, fitting: store.current.previewSize.limits.largest)
-    previews.show(id: id, thumbnail: thumbnail, on: display, owner: self)
+    let card = try await Self.card(
+      picture(of: job), job.drawing, store.current.previewSize.card)
+    previews.show(id: id, picture: card, on: display, owner: self)
     prepareFile(job)
     warmUp()
   }
@@ -196,11 +196,9 @@ package final class Captures: PreviewOwner {
   }
 
   @concurrent
-  private static func thumbnail(_ picture: Bitmap, _ drawing: Drawing, fitting size: CGSize)
-    async throws -> Bitmap
-  {
-    try (drawing.isEmpty ? picture : picture.drawn(drawing)).thumbnail(fitting: size, scale: 2)
-  }
+  private static func card(_ picture: Bitmap, _ drawing: Drawing, _ size: CGSize) async throws
+    -> Bitmap
+  { try (drawing.isEmpty ? picture : picture.drawn(drawing)).asCard(size) }
 
   // MARK: Previews
 

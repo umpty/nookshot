@@ -85,10 +85,17 @@ final class MemoryStorage: PreferencesStorage {
   #expect(PreviewStack(side: .right).leaves(CGVector(dx: 10, dy: 3)))
 }
 
+/// Whatever the picture is, the card has one size and nothing in it is transparent.
 @Test(arguments: PreviewSize.allCases)
-func cardStaysWithinItsLimits(_ size: PreviewSize) {
-  let (largest, smallest) = size.limits
-  #expect(size.card(for: CGSize(width: 5000, height: 10)) == smallest)
-  #expect(size.card(for: CGSize(width: 10, height: 5000)) == largest)
-  #expect(size.card(for: .zero) == smallest)
+func everyPictureGivesTheSameCard(_ size: PreviewSize) throws {
+  let shapes = [(1200, 750), (2000, 40), (40, 2000), (1, 1), (30, 30), (480, 300), (300, 480)]
+  for (width, height) in shapes {
+    let picture = try bitmap(width: width, height: height) { context in
+      context.setFillColor(red: 0.2, green: 0.6, blue: 0.3, alpha: 1)
+      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    let card = try picture.card(size.card, scale: 2, inset: 8, radius: 4)
+    #expect(card.points == size.card && card.pixels.width == 2 * size.card.width)
+    #expect(card.image.alphaInfo == .noneSkipFirst)
+  }
 }

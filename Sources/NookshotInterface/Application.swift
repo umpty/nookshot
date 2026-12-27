@@ -72,6 +72,7 @@ package final class Application {
   private let shortcuts: Shortcuts
   private let capturer: Capturer
   package let library: Library
+  private let thumbnails: Thumbnails
   private let permission: PermissionModel
   private let permissionWindow: PermissionWindow
   private let dragFolder: URL
@@ -99,7 +100,8 @@ package final class Application {
       screen: around.screen, camera: around.camera, store: store, overlay: overlay,
       history: history, films: films, place: around.place)
     capturer = Capturer(screen: around.screen, store: store, overlay: overlay, captures: captures)
-    library = Library(history: history)
+    thumbnails = Thumbnails(history: history)
+    library = Library(thumbnails: thumbnails)
     menu = MainMenu(store: store, shortcuts: shortcuts)
     settings = SettingsWindow(
       model: SettingsModel(
@@ -262,6 +264,11 @@ package final class Application {
     let entries = await history.entries
     menu.setRecent(entries)
     library.show(entries)
+    var pictures: [UUID: CGImage] = [:]
+    for entry in menu.entries {
+      pictures[entry.id] = await thumbnails.picture(of: entry, Theme.Size.recent)
+    }
+    menu.setPictures(pictures)
   }
 
   private func showAll() {

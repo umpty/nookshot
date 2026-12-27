@@ -20,28 +20,28 @@ extension Tool {
     }
   }
 
-  var symbol: String {
+  var icon: Icon {
     switch self {
-    case .select: "cursorarrow"
-    case .arrow: "arrow.up.right"
-    case .line: "line.diagonal"
-    case .rectangle: "rectangle"
-    case .ellipse: "circle"
-    case .pen: "scribble"
-    case .highlighter: "highlighter"
-    case .text: "textformat"
-    case .step: "1.circle"
-    case .blur: "drop"
-    case .pixelate: "checkerboard.rectangle"
-    case .cover: "rectangle.fill"
-    case .spotlight: "sun.max"
-    case .crop: "crop"
+    case .select: .select
+    case .arrow: .arrow
+    case .line: .line
+    case .rectangle: .rectangle
+    case .ellipse: .ellipse
+    case .pen: .pen
+    case .highlighter: .highlighter
+    case .text: .text
+    case .step: .step
+    case .blur: .blur
+    case .pixelate: .pixelate
+    case .cover: .cover
+    case .spotlight: .spotlight
+    case .crop: .crop
     }
   }
 
   /// The tools as they stand in the toolbar.
   static let groups: [[Tool]] = [
-    [.select], [.arrow, .line, .rectangle, .ellipse, .pen, .highlighter, .text, .step],
+    [.select], [.arrow, .line, .rectangle, .ellipse, .pen, .highlighter], [.text, .step],
     [.blur, .pixelate, .cover, .spotlight], [.crop],
   ]
 }

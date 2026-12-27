@@ -285,7 +285,7 @@ package final class Recorder {
 
   private func show(outline area: CGRect?) {
     guard let area else { return }
-    let line = Theme.Size.recordLine
+    let line = Theme.Line.strong
     let panel = QuietPanel(
       frame: ScreenSpace.appKit(area.insetBy(dx: -line, dy: -line)), level: Theme.Layer.preview,
       takesKeys: false)

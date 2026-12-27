@@ -1,82 +1,64 @@
 import AppKit
 import NookshotCore
-import UniformTypeIdentifiers
 
 /// The tools, and at the end what happens with the picture.
 @MainActor
 final class ToolBar: NSObject, NSToolbarDelegate {
-  private static let drag = NSToolbarItem.Identifier("drag")
-  private static let save = NSToolbarItem.Identifier("save")
-  private static let copy = NSToolbarItem.Identifier("copy")
-  private static let delete = NSToolbarItem.Identifier("delete")
-  private static let groupNames = ["Selection", "Marks", "Hide", "Crop"]
+  private static let toolItem = NSToolbarItem.Identifier("tools")
+  private static let actionItem = NSToolbarItem.Identifier("actions")
 
   let toolbar: NSToolbar
-  private let tools: [[Tool]]
   var choose: (Tool) -> Void = { _ in }
   var perform: (Canvas.Command) -> Void = { _ in }
   var file: () async -> URL? = { nil } { didSet { handle.file = file } }
   var dropped: () -> Void = {} { didSet { handle.dropped = dropped } }
-  private let groups: [NSSegmentedControl]
+  let tools: Row
+  let actions: Row
+  private var buttons: [Tool: ToolButton] = [:]
   private let handle = DragHandle()
 
-  init(_ name: String, tools: [[Tool]]) {
+  /// `groups` are the tools, with room between one group and the next.
+  init(_ name: String, tools groups: [[Tool]]) {
     toolbar = NSToolbar(identifier: name)
-    self.tools = tools
-    groups = tools.map { _ in NSSegmentedControl() }
-    super.init()
-    for (index, tools) in tools.enumerated() {
-      build(groups[index], tools, name: Self.groupNames[index])
+    for tool in groups.joined() {
+      buttons[tool] = ToolButton(
+        tool.icon, tool.label, key: tool.key.uppercased(), look: .tool)
     }
+    let delete = ToolButton(.trash, "Delete", key: "⌘⌫", look: .action)
+    let save = ToolButton(.save, "Save", key: "⌘S", look: .action)
+    let copy = ToolButton(.copy, "Copy", key: "⌘C", look: .main)
+    tools = Row(groups.map { [buttons] group in group.compactMap { buttons[$0] } }, label: "Tools")
+    actions = Row([[delete], [handle, save], [copy]], label: "Actions")
+    super.init()
+    for button in buttons.values {
+      button.target = self
+      button.action = #selector(toolChosen)
+    }
+    delete.target = self
+    delete.action = #selector(deleteChosen)
+    save.target = self
+    save.action = #selector(saveChosen)
+    copy.target = self
+    copy.action = #selector(copyChosen)
     toolbar.displayMode = .iconOnly
     toolbar.allowsUserCustomization = false
     toolbar.delegate = self
   }
 
-  private func build(_ group: NSSegmentedControl, _ tools: [Tool], name: String) {
-    group.segmentCount = tools.count
-    group.trackingMode = .selectOne
-    group.segmentStyle = .texturedRounded
-    group.target = self
-    group.action = #selector(toolChosen)
-    group.setAccessibilityLabel(name)
-    for (index, tool) in tools.enumerated() {
-      let image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.label)
-      group.setImage(image, forSegment: index)
-      group.setToolTip("\(tool.label)  \(tool.key.uppercased())", forSegment: index)
-      group.setWidth(Theme.Size.icon + Theme.Space.small, forSegment: index)
-    }
-  }
+  func show(_ tool: Tool) { for (other, button) in buttons { button.isChosen = other == tool } }
 
-  func show(_ tool: Tool) {
-    for (index, tools) in tools.enumerated() {
-      groups[index].selectedSegment = tools.firstIndex(of: tool) ?? -1
-    }
+  @objc private func toolChosen(_ sender: ToolButton) {
+    if let tool = buttons.first(where: { $0.value === sender })?.key { choose(tool) }
   }
-
-  @objc private func toolChosen(_ sender: NSSegmentedControl) {
-    guard let index = groups.firstIndex(of: sender),
-      tools[index].indices.contains(sender.selectedSegment)
-    else {
-      return
-    }
-    choose(tools[index][sender.selectedSegment])
-  }
-
-  @objc private func saveChosen() { perform(.save) }
 
   @objc private func deleteChosen() { perform(.delete) }
 
+  @objc private func saveChosen() { perform(.save) }
+
   @objc private func copyChosen() { perform(.copy) }
 
-  private static func identifier(_ index: Int) -> NSToolbarItem.Identifier {
-    .init("tools\(index)")
-  }
-
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    tools.indices.map(Self.identifier) + [
-      .flexibleSpace, Self.delete, Self.drag, Self.save, Self.copy,
-    ]
+    (buttons.isEmpty ? [] : [Self.toolItem]) + [.flexibleSpace, Self.actionItem]
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -89,39 +71,43 @@ final class ToolBar: NSObject, NSToolbarDelegate {
   ) -> NSToolbarItem? {
     let item = NSToolbarItem(itemIdentifier: identifier)
     item.visibilityPriority = .high
-    if let index = tools.indices.first(where: { Self.identifier($0) == identifier }) {
-      item.view = groups[index]
-      item.label = Self.groupNames[index]
-    } else if identifier == Self.drag {
-      item.view = handle
-      item.label = "Drag"
-    } else if identifier == Self.delete {
-      fill(item, "Delete", "trash", "⌘⌫", #selector(deleteChosen))
-    } else if identifier == Self.save {
-      fill(item, "Save", "square.and.arrow.down", "⌘S", #selector(saveChosen))
-    } else if identifier == Self.copy {
-      fill(item, "Copy", "doc.on.doc", "⌘C", #selector(copyChosen))
-      if #available(macOS 26.0, *) { item.style = .prominent }
-    } else {
-      return nil
-    }
+    item.isBordered = false
+    item.view = identifier == Self.toolItem ? tools : actions
+    item.label = identifier == Self.toolItem ? "Tools" : "Actions"
     return item
-  }
-
-  private func fill(
-    _ item: NSToolbarItem, _ label: String, _ symbol: String, _ key: String, _ action: Selector
-  ) {
-    item.label = label
-    item.toolTip = "\(label)  \(key)"
-    item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-    item.isBordered = true
-    item.target = self
-    item.action = action
   }
 }
 
+/// Views side by side, with a larger gap between groups.
+final class Row: NSView {
+  init(_ groups: [[NSView]], label: String) {
+    super.init(frame: .zero)
+    var x: CGFloat = 0
+    var height: CGFloat = 0
+    for group in groups {
+      if x > 0 { x += Theme.Space.medium }
+      for view in group {
+        view.setFrameOrigin(CGPoint(x: x, y: 0))
+        addSubview(view)
+        x += view.frame.width
+        height = max(height, view.frame.height)
+      }
+    }
+    setFrameSize(CGSize(width: x, height: height))
+    setAccessibilityElement(true)
+    setAccessibilityRole(.group)
+    setAccessibilityLabel(label)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  override var intrinsicContentSize: NSSize { frame.size }
+  override func accessibilityChildren() -> [Any]? { subviews }
+}
+
 /// Gives the finished file to another program.
-final class DragHandle: NSView, NSDraggingSource {
+final class DragHandle: ToolButton, NSDraggingSource {
   private static let distance: CGFloat = 4
 
   var file: () async -> URL? = { nil }
@@ -130,27 +116,14 @@ final class DragHandle: NSView, NSDraggingSource {
   private var start: CGPoint?
 
   init() {
-    super.init(
-      frame: NSRect(x: 0, y: 0, width: Theme.Size.icon + Theme.Space.small, height: Theme.Size.icon)
-    )
-    let image = NSImageView(frame: bounds)
-    image.image = NSImage(systemSymbolName: "arrow.up.doc", accessibilityDescription: nil)
-    image.contentTintColor = .secondaryLabelColor
-    image.autoresizingMask = [.width, .height]
-    image.setAccessibilityElement(false)
-    addSubview(image)
-    toolTip = "Drag file"
-    setAccessibilityElement(true)
+    super.init(.share, "Drag file", key: "", look: .action)
     setAccessibilityRole(.image)
-    setAccessibilityLabel("Drag file")
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
-  override var intrinsicContentSize: NSSize { frame.size }
   override var mouseDownCanMoveWindow: Bool { false }
-  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 
@@ -166,7 +139,7 @@ final class DragHandle: NSView, NSDraggingSource {
     guard hypot(here.x - start.x, here.y - start.y) >= Self.distance else { return }
     self.start = nil
     let item = NSDraggingItem(pasteboardWriter: ready as NSURL)
-    item.setDraggingFrame(bounds, contents: NSWorkspace.shared.icon(for: .image))
+    item.setDraggingFrame(bounds, contents: NSWorkspace.shared.icon(forFile: ready.path))
     beginDraggingSession(with: [item], event: event, source: self)
   }
 
