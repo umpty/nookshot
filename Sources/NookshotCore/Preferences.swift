@@ -32,6 +32,9 @@ package struct Preferences: Sendable, Equatable {
   package var windowShadow = true
   package var sound = false
   package var historyLimit = 50
+  /// What the editor starts with.
+  package var tool = Tool.arrow
+  package var styles: [Tool: Style] = [:]
 
   package static let historyLimits = [0, 10, 50, 200, 1000]
   package static let qualities = 0.3...1.0
@@ -69,6 +72,8 @@ package final class PreferencesStore {
     static let windowShadow = "windowShadow"
     static let sound = "sound"
     static let historyLimit = "historyLimit"
+    static let tool = "tool"
+    static let styles = "styles"
     static let lastArea = "lastArea"
     static let hadPermission = "hadPermission"
   }
@@ -136,6 +141,12 @@ package final class PreferencesStore {
     if let value = defaults.object(forKey: Key.historyLimit) as? Int, 0...10_000 ~= value {
       result.historyLimit = value
     }
+    result.tool = choice(Key.tool, result.tool)
+    if let data = defaults.data(Key.styles),
+      let styles = try? JSONDecoder().decode([Tool: Style].self, from: data)
+    {
+      result.styles = styles
+    }
     return result
   }
 
@@ -152,5 +163,7 @@ package final class PreferencesStore {
     defaults.set(value.windowShadow, forKey: Key.windowShadow)
     defaults.set(value.sound, forKey: Key.sound)
     defaults.set(value.historyLimit, forKey: Key.historyLimit)
+    defaults.set(value.tool.rawValue, forKey: Key.tool)
+    defaults.set(try? JSONEncoder().encode(value.styles), forKey: Key.styles)
   }
 }

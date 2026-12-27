@@ -21,6 +21,8 @@ package struct Surroundings {
   package var place: (NSPanel) -> Void = { $0.orderFrontRegardless() }
   /// Puts a window on the screen, with the keyboard.
   package var present: (NSWindow) -> Void = { $0.present() }
+  /// While an editor is open the application can be reached like any other.
+  package var setInDock: (Bool) -> Void = { _ in }
 
   package init(
     screen: any ScreenSource, hotKeys: any HotKeys, clipboard: any Clipboard, login: any LoginItem,
@@ -53,6 +55,7 @@ package final class Application {
   package let overlay: Overlay
   package let previews: Previews
   package let settings: SettingsWindow
+  package let captures: Captures
   private let around: Surroundings
   private let shortcuts: Shortcuts
   private let capturer: Capturer
@@ -71,10 +74,11 @@ package final class Application {
     previews = Previews(
       hotKeys: around.hotKeys, preferences: { store.current }, place: around.place)
     dragFolder = around.caches.appending(path: "Files")
-    capturer = Capturer(
-      screen: around.screen, clipboard: around.clipboard, store: store, history: history,
-      overlay: overlay,
-      previews: previews, dragFolder: dragFolder)
+    captures = Captures(
+      clipboard: around.clipboard, store: store, history: history, previews: previews,
+      files: dragFolder,
+      present: around.present)
+    capturer = Capturer(screen: around.screen, store: store, overlay: overlay, captures: captures)
     menu = MainMenu(store: store, shortcuts: shortcuts)
     settings = SettingsWindow(
       model: SettingsModel(
@@ -88,11 +92,16 @@ package final class Application {
   private func connect() {
     shortcuts.pressed = { [weak self] in self?.take($0) }
     menu.take = { [weak self] in self?.take($0) }
-    menu.reopen = { [weak self] entry in Task { await self?.capturer.reopen(entry) } }
+    menu.reopen = { [weak self] in self?.open($0) }
     menu.showSettings = { [weak self] in self?.showSettings($0) }
     capturer.needsPermission = { [weak self] in self?.showPermission() }
     capturer.playSound = { NSSound(contentsOfFile: Self.captureSound, byReference: true)?.play() }
-    capturer.historyChanged = { [weak self] in Task { await self?.refreshRecent() } }
+    captures.historyChanged = { [weak self] in Task { await self?.refreshRecent() } }
+    captures.editorsChanged = { [weak self] in
+      guard let self else { return }
+      around.setInDock(!captures.editors.isEmpty)
+    }
+    previews.changed = { [weak screen = around.screen] in screen?.ownWindowsChanged() }
     store.changed = { [weak self] in self?.apply($0) }
   }
 
@@ -122,15 +131,34 @@ package final class Application {
 
   /// Whether no window but `closing` holds the keyboard.
   package func isLast(_ closing: NSWindow) -> Bool {
-    [settings.window, permissionWindow.window].allSatisfy { $0 === closing || !$0.isVisible }
+    let windows =
+      [settings.window, permissionWindow.window] + captures.editors.values.map(\.window)
+    return windows.allSatisfy { $0 === closing || !$0.isVisible }
+  }
+
+  /// Whether nothing would be lost now.
+  package func mayEnd() -> Bool { captures.mayEnd() }
+
+  /// Returns when everything is on disk.
+  package func settle() async { await captures.settle() }
+
+  private func open(_ entry: History.Entry) {
+    let pointer = around.screen.pointer
+    let displays = around.screen.displays
+    let display = displays.first { $0.frame.contains(pointer) } ?? displays.first
+    Task { await captures.open(entry, on: display?.id ?? 0) }
   }
 
   private func showSettings(_ page: SettingsPage) {
     settings.select(page)
+    settings.window.centerWhenHidden()
     around.present(settings.window)
   }
 
-  private func showPermission() { around.present(permissionWindow.window) }
+  private func showPermission() {
+    permissionWindow.window.centerWhenHidden()
+    around.present(permissionWindow.window)
+  }
 
   private func take(_ action: Action) {
     Task { await capturer.take(action) }
@@ -138,8 +166,17 @@ package final class Application {
 
   private func refreshRecent() async { menu.setRecent(await history.entries) }
 
+  private var applied: Preferences?
+
   private func apply(_ preferences: Preferences) {
-    previews.arrange()
+    // The editor remembers its tool here, which changes nothing outside it.
+    defer { applied = preferences }
+    if applied?.previewSide != preferences.previewSide
+      || applied?.previewSize != preferences.previewSize
+    {
+      previews.arrange()
+    }
+    guard applied?.historyLimit != preferences.historyLimit else { return }
     Task {
       await history.keep(preferences.historyLimit)
       await refreshRecent()

@@ -259,7 +259,9 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       let card = try #require(bench.previews.entries.first?.card)
       let buttons = try #require(card.accessibilityChildren() as? [NSView])
       #expect(
-        Set(buttons.compactMap { $0.accessibilityLabel() }) == ["Copy", "Save", "Close", "Delete"])
+        Set(buttons.compactMap { $0.accessibilityLabel() }) == [
+          "Copy", "Edit", "Save", "Close", "Delete",
+        ])
       let close = try #require(buttons.first { $0.accessibilityLabel() == "Close" })
       #expect(close.accessibilityPerformPress())
       #expect(bench.previews.entries.isEmpty)
@@ -560,7 +562,7 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
   }
 
   @Test func menuBarIconFollowsTheMenuBar() throws {
-    let icon = Mark.menuBarIcon()
+    let icon = StatusIcon.menuBarIcon()
     #expect(icon.isTemplate)
     let view = NSImageView(image: icon)
     view.setFrameSize(NSSize(width: 18, height: 18))

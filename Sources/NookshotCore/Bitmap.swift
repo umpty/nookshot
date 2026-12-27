@@ -27,6 +27,10 @@ package enum Density: String, Sendable, CaseIterable, Codable {
 }
 
 extension Bitmap {
+  package static func blank(size: CGSize) throws -> Bitmap {
+    Bitmap(image: try Canvas(size: size, opaque: true).image(), scale: 1)
+  }
+
   /// The part inside `area`, in pixels from the upper left, as an sRGB copy that does not hold on to the rest.
   package func cropped(to area: CGRect) throws -> Bitmap {
     let area = area.integral.intersection(CGRect(origin: .zero, size: pixels))
@@ -41,20 +45,16 @@ extension Bitmap {
     if image.isOpaque { return self }
     let canvas = try Canvas(size: pixels, opaque: false)
     canvas.context.draw(image, in: CGRect(origin: .zero, size: pixels))
-    guard let bytes = try canvas.image().dataProvider?.data as Data? else {
-      throw BitmapError.notDrawn
-    }
-    let stride = canvas.context.bytesPerRow
-    let alpha = 3
-    var left = image.width
+    let pixels = try canvas.pixels()
+    var left = pixels.width
     var right = -1
-    var top = image.height
+    var top = pixels.height
     var bottom = -1
-    bytes.forEachRow(stride: stride, count: image.height) { row, values in
-      guard let first = (0..<image.width).first(where: { values[$0 * 4 + alpha] != 0 }) else {
-        return
+    for row in 0..<pixels.height {
+      guard let first = (0..<pixels.width).first(where: { pixels[$0, row].alpha != 0 }) else {
+        continue
       }
-      let last = (first..<image.width).last { values[$0 * 4 + alpha] != 0 } ?? first
+      let last = (first..<pixels.width).last { pixels[$0, row].alpha != 0 } ?? first
       left = min(left, first)
       right = max(right, last)
       top = min(top, row)
@@ -107,13 +107,23 @@ extension CGImage {
   }
 }
 
-extension Data {
-  /// Calls `body` for each row with its bytes, counted from zero.
-  fileprivate func forEachRow(stride: Int, count: Int, _ body: (Int, Data) -> Void) {
-    for row in 0..<count {
-      let start = startIndex + row * stride
-      body(row, Data(self[start..<start + stride]))
-    }
+/// The values of a picture, counted from the upper left.
+struct Pixels {
+  let width: Int
+  let height: Int
+  private let stride: Int
+  private let bytes: [UInt8]
+
+  init(width: Int, height: Int, stride: Int, bytes: [UInt8]) {
+    self.width = width
+    self.height = height
+    self.stride = stride
+    self.bytes = bytes
+  }
+
+  subscript(x: Int, y: Int) -> (red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8) {
+    let start = y * stride + x * 4
+    return (bytes[start + 2], bytes[start + 1], bytes[start], bytes[start + 3])
   }
 }
 
@@ -142,5 +152,11 @@ struct Canvas {
   func image() throws -> CGImage {
     guard let image = context.makeImage() else { throw BitmapError.notDrawn }
     return image
+  }
+
+  func pixels() throws -> Pixels {
+    guard let data = try image().dataProvider?.data as Data? else { throw BitmapError.notDrawn }
+    return Pixels(
+      width: context.width, height: context.height, stride: context.bytesPerRow, bytes: Array(data))
   }
 }

@@ -41,6 +41,7 @@ package actor History {
   private static let version = 1
   private static let pictureName = "picture.png"
   private static let recordName = "capture.json"
+  private static let drawingName = "drawing.json"
   private static let ownerOnly = [FileAttributeKey.posixPermissions: 0o700]
 
   private let root: URL
@@ -92,6 +93,25 @@ package actor History {
 
   package func picture(of id: UUID) throws -> Bitmap {
     try Bitmap.decoded(Data(contentsOf: folder(of: id).appending(path: Self.pictureName)))
+  }
+
+  /// What was drawn on a capture. Nothing, when it was never edited.
+  package func drawing(of id: UUID) throws -> Drawing {
+    let file = folder(of: id).appending(path: Self.drawingName)
+    guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+      return Drawing()
+    }
+    return try Drawing.decoded(Data(contentsOf: file))
+  }
+
+  /// Keeps `drawing` next to its picture, which stays as it was taken. Fails when the capture is not kept.
+  package func set(_ drawing: Drawing, for id: UUID) throws {
+    let file = folder(of: id).appending(path: Self.drawingName)
+    if !drawing.isEmpty {
+      try drawing.encoded().write(to: file, options: .atomic)
+    } else if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+      try FileManager.default.removeItem(at: file)
+    }
   }
 
   package func remove(_ id: UUID) throws {

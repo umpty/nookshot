@@ -41,7 +41,8 @@ What their users report most often, from the open and closed issues of these pro
 
 1. It asks for one permission, to record the screen, and never opens a network connection. There is no account, no update check and no setting for them.
 2. Taking an area and copying it never takes the keyboard from the program in use, and the tests prove it from outside with a real program on macOS.
-3. It stays small: the few tools that are used every day, each on one key.
+3. What is blurred or pixelated is gone, whichever tool is used. See [Hiding something for good](#hiding-something-for-good).
+4. It stays small: the few tools that are used every day, each on one key.
 
 ## Stack
 
@@ -52,7 +53,7 @@ Swift, because it runs on macOS only and is built on ScreenCaptureKit, AppKit an
 In this order, each a slice that works by itself:
 
 1. Global shortcuts, area, window and screen, repeat, the preview, copy, save, drag out, settings, history.
-2. An editor: arrow, line, rectangle, ellipse, free drawing, highlighter, text, numbered steps, blur, pixelate, spotlight and crop.
+2. An editor: arrow, line, rectangle, ellipse, free drawing, highlighter, text, numbered steps, blur, pixelate, solid cover, spotlight and crop.
 3. Recording to video and GIF, with trimming.
 
 ## Non goals
@@ -61,6 +62,20 @@ In this order, each a slice that works by itself:
 - An area that runs over two displays. It stays on the display where it began.
 - HDR. A picture is sRGB with eight bits per channel.
 - Any other system than macOS.
+
+## Hiding something for good
+
+People blur a password or an address and expect it to be gone. It is not. A blur and a mosaic are fixed steps: each point of the result is a mean of what was below it, so it still depends on every letter there. Somebody who knows the font, which the rest of the picture shows, puts every possible text through the same steps and compares. That was shown for documents [in 2016](https://petsymposium.org/popets/2016/popets-2016-0047.php) and works [for screenshots](https://bishopfox.com/blog/unredacter-tool-never-pixelation), however strong the blur looks. The usual advice is a solid bar.
+
+Here blur and pixelate look like themselves and are as safe as the bar, because they are not made from what is below them:
+
+- The colours come only from the visible pixels right outside the area. Pixels below another hidden area, or outside the crop, do not count as visible.
+- The pattern comes from random numbers that belong to the mark.
+- The result is one flat picture. Nothing is laid over the original, and the file has no second picture and no data besides its size, density and colour space.
+
+There is no other kind of blur, so no setting has to be found first. The tests do what an attacker would. The comparison that reads the usual mosaic back in every case gets, for eight different texts below the same area, eight times the same bytes from ours.
+
+The original stays in the history, so that a mark can be moved later. It never leaves the Mac by itself, and Delete removes both.
 
 ## Signature
 
@@ -114,7 +129,7 @@ In [architecture.md](architecture.md#threats).
 ## Done
 
 - The live tests pass on macOS 15, 26 and 27 with the packaged application.
-- Text under blur or pixelation cannot be brought back from an exported file, shown by a test that tries to.
+- Text under blur or pixelation cannot be brought back from an exported file, shown by a test that tries to. Done.
 - A recording that is killed can be played up to the last seconds.
 - A person used it for a day in place of another program, with two displays of different density, in a full screen space and with Stage Manager.
 - Every preference is documented and does what it says.

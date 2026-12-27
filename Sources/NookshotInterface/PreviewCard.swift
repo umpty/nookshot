@@ -5,6 +5,7 @@ package import NookshotCore
 /// What a person can do with a picture that was just taken.
 package enum CardAction: Sendable, CaseIterable {
   case copy
+  case edit
   case save
   case close
   case delete
@@ -12,15 +13,22 @@ package enum CardAction: Sendable, CaseIterable {
   package var shortcut: Shortcut {
     switch self {
     case .copy: Shortcut(keyCode: 8, character: "c", modifiers: .command)
+    case .edit: Shortcut(keyCode: 14, character: "e", modifiers: .command)
     case .save: Shortcut(keyCode: 1, character: "s", modifiers: .command)
     case .close: Shortcut(keyCode: 13, character: "w", modifiers: .command)
     case .delete: Shortcut(keyCode: 51, character: nil, modifiers: .command)
     }
   }
 
+  /// The keys when a capture has the usual ones.
+  package var otherShortcut: Shortcut? {
+    self == .edit ? Shortcut(keyCode: 36, character: nil, modifiers: .command) : nil
+  }
+
   var label: String {
     switch self {
     case .copy: "Copy"
+    case .edit: "Edit"
     case .save: "Save"
     case .close: "Close"
     case .delete: "Delete"
@@ -48,6 +56,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
   private var isSwiping = false
   private let stack: PreviewStack
   private let thumbnail: Bitmap
+  private let keys: [CardAction: String]
 
   var act: (CardAction) -> Void = { _ in }
   var hovered: (Bool) -> Void = { _ in }
@@ -58,8 +67,12 @@ package final class PreviewCard: NSView, NSDraggingSource {
   var file: () -> URL? = { nil }
   var dropped: (NSDragOperation) -> Void = { _ in }
 
-  package init(size: CGSize, thumbnail: Bitmap, stack: PreviewStack) {
+  /// `keys` are the labels of the shortcuts that work on this card.
+  package init(
+    size: CGSize, thumbnail: Bitmap, stack: PreviewStack, keys: [CardAction: String] = [:]
+  ) {
     self.stack = stack
+    self.keys = keys
     self.thumbnail = thumbnail
     super.init(frame: CGRect(origin: .zero, size: size))
     wantsLayer = true
@@ -101,20 +114,24 @@ package final class PreviewCard: NSView, NSDraggingSource {
   package override func accessibilityChildren() -> [Any]? { buttons }
 
   private func button(_ action: CardAction, _ kind: CardButton.Kind) -> CardButton {
-    let button = CardButton(kind, key: action.shortcut.label) { [weak self] in self?.act(action) }
+    let button = CardButton(kind, key: keys[action] ?? action.shortcut.label) { [weak self] in
+      self?.act(action)
+    }
     buttons.append(button)
     controls.addSubview(button)
     return button
   }
 
   private func addButtons() {
-    let copy = button(.copy, .text(CardAction.copy.label))
-    let save = button(.save, .text(CardAction.save.label))
-    let height = copy.frame.height + Theme.Space.small + save.frame.height
-    let left = ((bounds.width - copy.frame.width) / 2).rounded()
-    let bottom = ((bounds.height - height) / 2).rounded()
-    save.setFrameOrigin(CGPoint(x: left, y: bottom))
-    copy.setFrameOrigin(CGPoint(x: left, y: bottom + save.frame.height + Theme.Space.small))
+    let center = [CardAction.copy, .edit, .save].map { button($0, .text($0.label)) }
+    let step = Theme.Size.button + Theme.Space.tiny
+    let height = CGFloat(center.count) * step - Theme.Space.tiny
+    for (index, button) in center.reversed().enumerated() {
+      button.setFrameOrigin(
+        CGPoint(
+          x: ((bounds.width - button.frame.width) / 2).rounded(),
+          y: ((bounds.height - height) / 2).rounded() + CGFloat(index) * step))
+    }
     let top = bounds.height - Theme.Space.small - Theme.Size.icon
     let close = button(.close, .symbol("xmark", label: CardAction.close.label))
     let delete = button(.delete, .symbol("trash", label: CardAction.delete.label))

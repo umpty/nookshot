@@ -20,6 +20,12 @@ enum Theme {
     static let nameWidth: CGFloat = 208
     static let settingsWidth: CGFloat = 480
     static let permissionWidth: CGFloat = 320
+    static let swatch: CGFloat = 16
+    static let bar: CGFloat = 40
+    static let titleBar: CGFloat = 52
+    static let handle: CGFloat = 9
+    static let focus: CGFloat = 2
+    static let editor = CGSize(width: 920, height: 460)
   }
 
   enum Radius {
@@ -56,10 +62,23 @@ enum Theme {
     static let border = NSColor.separatorColor
   }
 
+  /// Colours of the editor around the picture.
+  enum Canvas {
+    static let background = NSColor(name: nil) { appearance in
+      let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      return NSColor(white: isDark ? 0.13 : 0.9, alpha: 1)
+    }
+    static let border = NSColor.separatorColor
+    static let handle = NSColor.white
+    static let selection = NSColor.controlAccentColor
+    static let shade = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.07, alpha: 0.6)
+  }
+
   enum Duration {
     static let enter = 0.18
     static let leave = 0.12
     static let confirm = 0.5
+    static let notice = 1.6
   }
 
   enum Layer {

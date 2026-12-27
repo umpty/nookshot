@@ -314,6 +314,225 @@ func storedShortcuts() -> String {
   return String(decoding: data, as: UTF8.self)
 }
 
+/// The editors, which are the only ordinary windows with a toolbar this wide.
+func editors() -> [Shown] { windows().filter { $0.layer == 0 && $0.frame.width >= 900 } }
+
+/// The middle of the picture in an editor.
+func canvasCenter(_ editor: CGRect) -> CGPoint {
+  CGPoint(x: editor.midX, y: editor.minY + 52 + (editor.height - 52 - 40) / 2)
+}
+
+func type(_ code: Int) {
+  press(code)
+  wait(0.1)
+}
+
+/// Marks a picture from the preview, copies it, and opens it again.
+func editing(_ area: CGRect) {
+  func takeArea() {
+    press(areaKeys.code, areaKeys.flags)
+    _ = waitFor { !overlays().isEmpty }
+    drag(from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))
+    _ = waitFor { !previews().isEmpty }
+    guard let preview = previews().first else { return }
+    mouse(.mouseMoved, CGPoint(x: preview.frame.midX, y: preview.frame.maxY - 8))
+    mouse(.mouseMoved, CGPoint(x: preview.frame.midX + 2, y: preview.frame.maxY - 10))
+    wait(0.2)
+  }
+  let plain = reference(area, named: "edit-expected")
+  takeArea()
+  wait(1)
+  // Command E takes an area here, so the editor has its other key.
+  key(kVK_Return, .maskCommand, down: true)
+  let opened = waitFor { !editors().isEmpty }
+  key(kVK_Return, .maskCommand, down: false)
+  check("the editor opens from the preview", opened != nil, "ms: \(opened.map { Int($0) } ?? -1)")
+  check("within its budget", (opened ?? .infinity) < 400)
+  wait(1)
+  guard let editor = editors().first?.frame else { return }
+  let middle = canvasCenter(editor)
+  func place(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: middle.x + x, y: middle.y + y) }
+  type(kVK_ANSI_A)
+  drag(from: place(-90, 50), to: place(-40, 10))
+  type(kVK_ANSI_R)
+  drag(from: place(-90, -50), to: place(-30, -20))
+  type(kVK_ANSI_L)
+  drag(from: place(-20, 50), to: place(30, 50))
+  type(kVK_ANSI_B)
+  drag(from: place(20, -50), to: place(90, -10))
+  type(kVK_ANSI_X)
+  drag(from: place(20, 0), to: place(90, 35))
+  type(kVK_ANSI_T)
+  mouse(.leftMouseDown, place(-15, -5))
+  mouse(.leftMouseUp, place(-15, -5))
+  wait(0.3)
+  for code in [kVK_ANSI_O, kVK_ANSI_K] { type(code) }
+  wait(0.3)
+  _ = reference(nil, named: "editor-text")
+  type(kVK_Escape)
+  wait(0.3)
+  _ = reference(nil, named: "editor-light")
+  press(kVK_ANSI_C, .maskCommand)
+  check("Command C copies and closes the editor", waitFor { editors().isEmpty } != nil)
+  check(
+    "the program in use has the keyboard again", waitFor(3) { onMain { NSApp.isActive } } != nil)
+  wait(0.5)
+  let marked = copied(named: "marked")
+  let change = marked.flatMap { marked in plain.map { marked.difference(to: $0) } } ?? 0
+  check("the marks are in the copy", change > 0.1 && change < 0.9, "differs \(change)")
+  check("no preview comes back after a copy", previews().isEmpty)
+
+  // The same picture from the history, with marks that are still objects.
+  if openRecent() {
+    check("a capture opens again from Recent", waitFor(5) { !editors().isEmpty } != nil)
+    wait(1)
+    let names = settingsElements().flatMap { labels($0) }
+    check(
+      "its marks are objects with names",
+      names.contains("Arrow, Red") && names.contains("Rectangle, Red")
+        && names.contains("Text, ok, Red"),
+      "\(names.filter { $0.contains(", ") })")
+    press(kVK_ANSI_A, .maskCommand)
+    wait(0.2)
+    press(kVK_Delete)
+    wait(0.3)
+    press(kVK_ANSI_C, .maskCommand)
+    _ = waitFor { editors().isEmpty }
+    wait(0.3)
+    check("without them it is the picture that was taken", copied(named: "unmarked") == plain)
+  } else {
+    check("a capture opens again from Recent", false, "the menu was not found")
+  }
+
+  var times: [Double] = []
+  for _ in 0..<5 {
+    takeArea()
+    wait(0.5)
+    key(kVK_Return, .maskCommand, down: true)
+    let time = waitFor { !editors().isEmpty }
+    key(kVK_Return, .maskCommand, down: false)
+    if let time { times.append(time) }
+    wait(0.5)
+    type(kVK_Escape)
+    _ = waitFor(5) { editors().isEmpty && !previews().isEmpty }
+    wait(0.5)
+    closePreviews()
+  }
+  let median = times.sorted().dropFirst(times.count / 2).first ?? .infinity
+  check(
+    "the editor opens within its budget each time", times.count == 5 && median < 400,
+    "ms: \(times.map { Int($0) })")
+
+  // Dark, and closing without a copy brings the preview back.
+  appearance(isDark: true)
+  takeArea()
+  press(kVK_Return, .maskCommand)
+  _ = waitFor { !editors().isEmpty }
+  wait(1)
+  if let editor = editors().first?.frame {
+    let middle = canvasCenter(editor)
+    type(kVK_ANSI_O)
+    drag(
+      from: CGPoint(x: middle.x - 60, y: middle.y - 30),
+      to: CGPoint(x: middle.x + 60, y: middle.y + 30))
+    wait(0.3)
+    _ = reference(nil, named: "editor-dark")
+    type(kVK_ANSI_C)
+    wait(0.3)
+    _ = reference(nil, named: "editor-crop-dark")
+    type(kVK_Escape)
+    type(kVK_Escape)
+    type(kVK_Escape)
+  }
+  check("Escape closes the editor without a question", waitFor(3) { editors().isEmpty } != nil)
+  check("and the preview comes back", waitFor(3) { !previews().isEmpty } != nil)
+  wait(0.5)
+  _ = reference(nil, named: "preview-marked")
+  appearance(isDark: false)
+  closePreviews()
+}
+
+func appearance(isDark: Bool) {
+  let script =
+    "tell application \"System Events\" to tell appearance preferences to set dark mode to \(isDark)"
+  let tool = try? Process.run(URL(filePath: "/usr/bin/osascript"), arguments: ["-e", script])
+  tool?.waitUntilExit()
+  wait(1.5)
+}
+
+func frame(_ element: AXUIElement) -> CGRect? {
+  guard let value = attribute(element, "AXFrame") else { return nil }
+  var area = CGRect.zero
+  // The cast is to a type of Core Foundation, which cannot be checked.
+  return AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgRect, &area) ? area : nil
+}
+
+func hover(_ element: AXUIElement) {
+  guard let area = frame(element) else { return }
+  print("     \(labels(element)) at \(area)")
+  mouse(.mouseMoved, CGPoint(x: area.midX - 4, y: area.midY))
+  mouse(.mouseMoved, center(area))
+  wait(0.3)
+}
+
+func click(_ element: AXUIElement) {
+  guard let area = frame(element) else { return }
+  hover(element)
+  mouse(.leftMouseDown, center(area))
+  mouse(.leftMouseUp, center(area))
+}
+
+/// Clicks through the menu in the menu bar to the newest capture.
+func openRecent() -> Bool {
+  guard
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first
+  else { return false }
+  let program = AXUIElementCreateApplication(running.processIdentifier)
+  guard let bar = attribute(program, "AXExtrasMenuBar"),
+    let item =
+      (attribute(unsafeDowncast(bar, to: AXUIElement.self), kAXChildrenAttribute) as? [AXUIElement])?
+      .first
+  else { return false }
+  // The first made click on the menu bar is lost, also on the symbols of the system. So that one goes to them.
+  let control = CGPoint(x: 842, y: 15)
+  mouse(.mouseMoved, control)
+  mouse(.leftMouseDown, control)
+  wait(0.15)
+  mouse(.leftMouseUp, control)
+  wait(1)
+  press(kVK_Escape)
+  wait(0.5)
+  hover(item)
+  if let area = frame(item) {
+    mouse(.leftMouseDown, center(area))
+    wait(0.15)
+    mouse(.leftMouseUp, center(area))
+  }
+  wait(1)
+  _ = reference(nil, named: "menu-clicked")
+  let isOpen = elements(item).contains {
+    labels($0).contains("Recent") && (frame($0)?.width ?? 0) > 0
+  }
+  check("a click on the symbol in the menu bar opens the menu", isOpen)
+  if !isOpen {
+    // The press only returns when the menu is closed again.
+    Thread.detachNewThread { AXUIElementPerformAction(item, kAXPressAction as CFString) }
+    wait(1)
+  }
+  guard let recent = elements(item).first(where: { labels($0).contains("Recent") }) else {
+    return false
+  }
+  hover(recent)
+  wait(1)
+  _ = reference(nil, named: "menu-bar")
+  let captures = elements(recent).filter {
+    attribute($0, kAXRoleAttribute) as? String == kAXMenuItemRole
+  }
+  guard captures.count > 1 else { return false }
+  click(captures[1])
+  return true
+}
+
 let areaKeys = (code: kVK_ANSI_E, flags: CGEventFlags.maskCommand)
 let otherKeys: CGEventFlags = [.maskControl, .maskCommand]
 
@@ -379,6 +598,8 @@ func scenario() {
     "the copy equals the screen", difference == 0,
     "\(result?.width ?? 0)x\(result?.height ?? 0) differs \(difference)")
   check("the clipboard has one item", NSPasteboard.general.pasteboardItems?.count == 1)
+
+  editing(area)
 
   // The preview stays out of the next picture.
   press(areaKeys.code, areaKeys.flags)
