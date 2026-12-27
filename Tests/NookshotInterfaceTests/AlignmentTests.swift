@@ -58,3 +58,58 @@ import Testing
     #expect(editor.canvas.zoom == 1)
   }
 }
+
+@MainActor
+@Suite struct ColorTests {
+  private static let accents: [NSColor] = [
+    .systemBlue, .systemPurple, .systemPink, .systemRed, .systemOrange, .systemYellow, .systemGreen,
+    .systemGray, .black, .white,
+  ]
+
+  /// Every step goes the same way, and the words can be read in each.
+  @Test(arguments: [false, true]) func buttonsReactInOneDirection(darkWindow: Bool) {
+    for accent in Self.accents {
+      let states = CardButton.State.allCases.map {
+        Theme.Accent.main($0, in: darkWindow, of: accent)
+      }
+      for (fill, text) in states { #expect(fill.contrast(to: text) >= 4.5) }
+      let light = states.map(\.fill.luminance)
+      if accent != .black {
+        #expect(darkWindow ? light == light.sorted() : light == light.sorted(by: >))
+        #expect(Set(light).count == 3)
+      }
+    }
+    for isDangerous in [false, true] {
+      let states = CardButton.State.allCases.map {
+        CardButton.colors($0, isMain: false, isDangerous: isDangerous)
+      }
+      for ground in [NSColor.white, .black] {
+        let light = states.map { $0.plate.over(ground).luminance }
+        #expect(light == light.sorted(by: >) && Set(light).count == 3)
+        for (plate, text) in states { #expect(plate.over(ground).contrast(to: text) >= 4.5) }
+      }
+    }
+  }
+}
+
+@Suite struct TimeTests {
+  private func time(_ text: String, _ locale: String) throws -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let now = try Date("2026-12-27T17:29:00Z", strategy: .iso8601)
+    let entry = History.Entry(
+      id: UUID(), date: try Date(text, strategy: .iso8601), application: nil)
+    return entry.time(at: now, calendar, Locale(identifier: locale))
+      .replacing("\u{202f}", with: " ")
+  }
+
+  @Test func dayAndYearAreNamedWhenTheyAreOthers() throws {
+    let english = "en_US@rg=nlzzzz"
+    #expect(try time("2026-12-27T05:49:00Z", english) == "05:49")
+    #expect(try time("2026-12-26T23:59:00Z", english) == "Yesterday 23:59")
+    #expect(try time("2026-12-25T00:05:00Z", english) == "25 Dec 00:05")
+    #expect(try time("2025-12-31T09:00:00Z", english) == "31 Dec 2025 09:00")
+    #expect(try time("2026-12-27T05:49:00Z", "en_US") == "5:49 AM")
+    #expect(try time("2026-12-26T23:59:00Z", "en_US") == "Yesterday 11:59 PM")
+  }
+}

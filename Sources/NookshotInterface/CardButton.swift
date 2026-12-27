@@ -56,30 +56,20 @@ package final class CardButton: NSView {
 
   func press() { action() }
 
-  /// The colours of a state. The main button has the accent, a dangerous one shows it before it is pressed.
+  /// The colours of a state, darker with every step. The main button has the accent, a dangerous one shows what it is
+  /// before it is pressed.
   package static func colors(_ state: State, isMain: Bool, isDangerous: Bool)
     -> (plate: NSColor, text: NSColor)
   {
     if isMain {
-      let (fill, text) = Theme.Accent.main
-      let shifted: NSColor =
-        switch state {
-        case .normal: fill
-        case .hovered:
-          fill.blended(withFraction: 0.14, of: text == .white ? .black : .white) ?? fill
-        case .pressed:
-          fill.blended(withFraction: 0.32, of: text == .white ? .black : .white) ?? fill
-        }
-      return (shifted, text)
+      let (fill, text) = Theme.Accent.main(state, in: false)
+      return (fill, text)
     }
     let plate: NSColor =
       switch state {
-      case .normal: Theme.OnPicture.plate
-      case .hovered: isDangerous ? Theme.OnPicture.danger : Theme.OnPicture.plateHover
-      case .pressed:
-        isDangerous
-          ? Theme.OnPicture.danger.blended(withFraction: 0.3, of: .black) ?? Theme.OnPicture.danger
-          : Theme.OnPicture.platePressed
+      case .normal: Theme.OnPicture.button
+      case .hovered: isDangerous ? Theme.OnPicture.dangerHover : Theme.OnPicture.buttonHover
+      case .pressed: isDangerous ? Theme.OnPicture.dangerPressed : Theme.OnPicture.buttonPressed
       }
     return (plate, Theme.OnPicture.text)
   }

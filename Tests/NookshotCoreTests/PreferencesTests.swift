@@ -1,7 +1,8 @@
 import CoreGraphics
 import Foundation
-import NookshotCore
 import Testing
+
+@testable import NookshotCore
 
 /// Preferences that leave nothing on the machine.
 @MainActor
@@ -98,4 +99,24 @@ func everyPictureGivesTheSameCard(_ size: PreviewSize) throws {
     #expect(card.points == size.card && card.pixels.width == 2 * size.card.width)
     #expect(card.image.alphaInfo == .noneSkipFirst)
   }
+}
+
+/// The ground is one tone, the same for every picture but for a little of its colour.
+@Test func groundIsCalm() throws {
+  let half = try bitmap(width: 60, height: 60) { context in
+    context.setFillColor(red: 1, green: 0.5, blue: 0.1, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+    context.setFillColor(gray: 1, alpha: 1)
+    context.fill(CGRect(x: 15, y: 15, width: 30, height: 30))
+  }
+  let card = try half.card(PreviewSize.medium.card, scale: 2, inset: 8, radius: 4)
+  let canvas = try Canvas(size: card.pixels, opaque: true)
+  canvas.context.draw(card.image, in: CGRect(origin: .zero, size: card.pixels))
+  let pixels = try canvas.pixels()
+  let corner = pixels[0, 0]
+  for (x, y) in [(471, 0), (0, 295), (471, 295), (60, 148), (236, 12)] {
+    #expect(pixels[x, y] == corner)
+  }
+  #expect(corner.red > corner.green && corner.green > corner.blue)
+  #expect(corner.red < 90 && corner.blue > 20)
 }

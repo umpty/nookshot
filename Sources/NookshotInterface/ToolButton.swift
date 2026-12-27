@@ -9,9 +9,11 @@ class ToolButton: NSButton {
     /// Does something. With the accent, and its name beside the symbol, it is the main one.
     case action
     case main
+    /// Has only a name, and a ground of its own.
+    case word
   }
 
-  let icon: Icon
+  let icon: Icon?
   private let look: Look
   private var isInside = false
 
@@ -22,7 +24,7 @@ class ToolButton: NSButton {
     }
   }
 
-  init(_ icon: Icon, _ label: String, key: String, look: Look) {
+  init(_ icon: Icon?, _ label: String, key: String, look: Look) {
     self.icon = icon
     self.look = look
     super.init(frame: .zero)
@@ -43,6 +45,10 @@ class ToolButton: NSButton {
 
   override var intrinsicContentSize: NSSize {
     let side = Theme.Size.tool
+    if icon == nil {
+      return NSSize(
+        width: words.width + 2 * Theme.Space.medium + side - Theme.Size.toolFace, height: side)
+    }
     guard look == .main else { return NSSize(width: side, height: side) }
     return NSSize(
       width: (Theme.Size.icon + words.width + Theme.Space.wide + Theme.Space.tiny).rounded(.up),
@@ -62,10 +68,14 @@ class ToolButton: NSButton {
     switch look {
     case .main:
       let state: CardButton.State = isDown ? .pressed : isInside ? .hovered : .normal
-      let colors = CardButton.colors(state, isMain: true, isDangerous: false)
-      return (colors.plate, colors.text)
+      let (fill, text) = Theme.Accent.main(state, in: effectiveAppearance.isDark)
+      return (fill, text)
+    case .word:
+      let plate =
+        isDown ? Theme.Window.held : isInside ? Theme.Window.pressed : Theme.Window.hover
+      return (plate, .labelColor)
     case .tool where isChosen:
-      let (fill, text) = Theme.Accent.main
+      let (fill, text) = Theme.Accent.main(.normal, in: effectiveAppearance.isDark)
       return (fill, text)
     default:
       let plate = isDown ? Theme.Window.pressed : isInside ? Theme.Window.hover : nil
@@ -83,6 +93,7 @@ class ToolButton: NSButton {
       context.setFillColor(plate.cgColor)
       context.fillPath()
     }
+    guard let icon else { return words.draw(in: context, face) }
     guard look == .main else { return icon.draw(in: context, face, color: text) }
     var room = face.insetBy(dx: Theme.Space.small, dy: 0)
     icon.draw(

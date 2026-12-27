@@ -122,11 +122,25 @@ package final class MainMenu: NSObject, NSMenuDelegate {
 }
 
 extension History.Entry {
-  /// When it was taken. The day is only named when it is not this one.
-  package var time: String {
-    Calendar.current.isDateInToday(date)
-      ? date.formatted(date: .omitted, time: .shortened)
-      : date.formatted(date: .abbreviated, time: .shortened)
+  /// When it was taken. The day is only named when it is not this one, and the year when it is another.
+  package var time: String { time(at: Date(), .current, .current) }
+
+  package func time(at now: Date, _ calendar: Calendar, _ locale: Locale) -> String {
+    var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+    let hasHalves = [.oneToTwelve, .zeroToEleven].contains(locale.hourCycle)
+    // Of 24 hours each has two figures, so that the times of a list are equally wide.
+    let time = date.formatted(
+      style.hour(hasHalves ? .defaultDigits(amPM: .abbreviated) : .twoDigits(amPM: .omitted))
+        .minute(.twoDigits))
+    if calendar.isDate(date, inSameDayAs: now) { return time }
+    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+      calendar.isDate(date, inSameDayAs: yesterday)
+    {
+      return "Yesterday \(time)"
+    }
+    style = style.day().month(.abbreviated)
+    if !calendar.isDate(date, equalTo: now, toGranularity: .year) { style = style.year() }
+    return "\(date.formatted(style)) \(time)"
   }
 
   /// What it is, and where it is from.

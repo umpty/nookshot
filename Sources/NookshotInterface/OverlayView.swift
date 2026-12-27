@@ -47,13 +47,12 @@ package final class OverlayView: NSView {
   private func build() {
     shade.fillRule = .evenOdd
     shade.fillColor = Theme.OnPicture.shade.cgColor
+    // A light and a dark line side by side, so that one of them is seen on every picture. What is between them is exact.
     for (line, edge) in [(outline, outlineEdge), (crosshair, crosshairEdge)] {
       line.fillColor = nil
       line.strokeColor = Theme.OnPicture.line.cgColor
-      line.lineWidth = 1 / display.scale
       edge.fillColor = nil
       edge.strokeColor = Theme.OnPicture.edge.cgColor
-      edge.lineWidth = 3 / display.scale
     }
     highlight.borderWidth = Theme.Line.strong
   }
@@ -122,10 +121,13 @@ package final class OverlayView: NSView {
     path.addRect(bounds)
     path.addRect(selection)
     shade.path = path
-    let around = CGMutablePath()
-    around.addRect(selection.insetBy(dx: -outline.lineWidth / 2, dy: -outline.lineWidth / 2))
-    outline.path = around
-    outlineEdge.path = around
+    func around(_ distance: CGFloat) -> CGPath {
+      let path = CGMutablePath()
+      path.addRect(selection.insetBy(dx: -distance, dy: -distance))
+      return path
+    }
+    outline.path = around(outline.lineWidth / 2)
+    outlineEdge.path = around(outline.lineWidth + outlineEdge.lineWidth / 2)
   }
 
   private func showWindow(_ window: CGRect?) {
@@ -143,14 +145,16 @@ package final class OverlayView: NSView {
     crosshair.isHidden = point == nil
     crosshairEdge.isHidden = point == nil
     guard let point else { return }
-    let half = crosshair.lineWidth / 2
-    let path = CGMutablePath()
-    path.move(to: CGPoint(x: point.x + half, y: 0))
-    path.addLine(to: CGPoint(x: point.x + half, y: bounds.maxY))
-    path.move(to: CGPoint(x: 0, y: point.y + half))
-    path.addLine(to: CGPoint(x: bounds.maxX, y: point.y + half))
-    crosshair.path = path
-    crosshairEdge.path = path
+    func cross(_ distance: CGFloat) -> CGPath {
+      let path = CGMutablePath()
+      path.move(to: CGPoint(x: point.x + distance, y: 0))
+      path.addLine(to: CGPoint(x: point.x + distance, y: bounds.maxY))
+      path.move(to: CGPoint(x: 0, y: point.y + distance))
+      path.addLine(to: CGPoint(x: bounds.maxX, y: point.y + distance))
+      return path
+    }
+    crosshair.path = cross(crosshair.lineWidth / 2)
+    crosshairEdge.path = cross(-crosshairEdge.lineWidth / 2)
   }
 
   private func showTag(_ text: String, near corner: CGPoint) {

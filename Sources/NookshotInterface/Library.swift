@@ -30,10 +30,11 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     window.isReleasedWhenClosed = false
     window.contentMinSize = Theme.Size.libraryLeast
     window.delegate = self
-    let margin = Theme.Space.large
+    let ring = Theme.Size.ringRoom
+    let margin = Theme.Space.large - ring
     layout.itemSize = CaptureItem.size
-    layout.minimumInteritemSpacing = Theme.Space.large
-    layout.minimumLineSpacing = Theme.Space.wide
+    layout.minimumInteritemSpacing = Theme.Space.large - 2 * ring
+    layout.minimumLineSpacing = Theme.Space.wide - 2 * ring
     layout.sectionInset = NSEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
     grid.collectionViewLayout = layout
     grid.register(CaptureItem.self, forItemWithIdentifier: Self.cell)
@@ -160,8 +161,9 @@ private final class CaptureGrid: NSCollectionView {
 /// One capture in the list, with when it was taken and what it is.
 final class CaptureItem: NSCollectionViewItem {
   static let size = CGSize(
-    width: PreviewSize.small.card.width,
-    height: PreviewSize.small.card.height + Theme.Space.small + 2 * Theme.Space.large)
+    width: PreviewSize.small.card.width + 2 * Theme.Size.ringRoom,
+    height: PreviewSize.small.card.height + Theme.Space.small + 2 * Theme.Space.large
+      + 2 * Theme.Size.ringRoom)
 
   private let cell = CaptureCell(frame: CGRect(origin: .zero, size: CaptureItem.size))
   private(set) var shown: UUID?
@@ -195,7 +197,8 @@ private final class CaptureCell: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     guard let context = NSGraphicsContext.current?.cgContext, let entry else { return }
-    let area = CGRect(origin: .zero, size: PreviewSize.small.card)
+    let ring = Theme.Size.ringRoom
+    let area = CGRect(origin: CGPoint(x: ring, y: ring), size: PreviewSize.small.card)
     let radius = Theme.Radius.card
     if let picture {
       context.drawCard(picture, in: area, radius: radius, rim: Theme.Window.rim)
@@ -207,18 +210,18 @@ private final class CaptureCell: NSView {
       if entry.isDamaged { Icon.warning.draw(in: context, area, color: .secondaryLabelColor) }
     }
     if isChosen {
-      let inset = Theme.Line.chosen
-      context.addPath(
-        CGPath.round(area.insetBy(dx: inset / 2, dy: inset / 2), radius - inset / 2))
+      let line = Theme.Line.chosen
+      let out = ring - line / 2
+      context.addPath(CGPath.round(area.insetBy(dx: -out, dy: -out), radius + out))
       context.setStrokeColor(Theme.Accent.fill.cgColor)
-      context.setLineWidth(inset)
+      context.setLineWidth(line)
       context.strokePath()
     }
     let line = Theme.Space.large
     let first = CGRect(
-      x: 0, y: area.maxY + Theme.Space.small, width: bounds.width, height: line)
+      x: area.minX, y: area.maxY + Theme.Space.small, width: area.width, height: line)
     Words(entry.time, Theme.Face.figures, .labelColor).draw(in: context, first, .left)
-    Words(entry.kind, Theme.Face.label, .secondaryLabelColor, width: bounds.width).draw(
+    Words(entry.kind, Theme.Face.label, .secondaryLabelColor, width: area.width).draw(
       in: context, first.offsetBy(dx: 0, dy: line), .left)
   }
 }

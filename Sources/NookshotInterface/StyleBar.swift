@@ -15,8 +15,8 @@ final class StyleBar: NSView {
   private let zoom = ZoomButton(frame: .zero, pullsDown: true)
   private let notice = NSTextField(labelWithString: "")
   private let size = NSTextField(labelWithString: "")
-  private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
-  private let crop = NSButton(title: "Crop", target: nil, action: nil)
+  private let cancel = ToolButton(nil, "Cancel", key: "Esc", look: .word)
+  private let crop = ToolButton(nil, "Crop", key: "↩", look: .main)
   private let styles: Row
   private let cropping = NSStackView()
   private var left: NSLayoutConstraint?
@@ -51,9 +51,10 @@ final class StyleBar: NSView {
     cancel.action = #selector(cancelCrop)
     crop.target = self
     crop.action = #selector(confirmCrop)
-    crop.bezelColor = .controlAccentColor
     for view in [size, cancel, crop] as [NSView] { cropping.addArrangedSubview(view) }
-    cropping.spacing = Theme.Space.small
+    // The cells of the buttons are larger than what is seen of them.
+    cropping.spacing = Theme.Space.small - (Theme.Size.tool - Theme.Size.toolFace)
+    cropping.setCustomSpacing(Theme.Space.medium, after: size)
 
     zoom.isBordered = false
     zoom.setAccessibilityLabel("Zoom")

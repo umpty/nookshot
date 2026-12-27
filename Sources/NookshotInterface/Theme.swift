@@ -44,13 +44,15 @@ enum Theme {
     static let fieldWidth: CGFloat = 128
     static let nameWidth: CGFloat = 208
     static let settingsWidth: CGFloat = 512
-    static let permissionWidth: CGFloat = 320
+    static let permissionWidth: CGFloat = 336
     static let mark: CGFloat = 64
     static let recent = CGSize(width: 64, height: 40)
     static let dragWidth: CGFloat = 176
     static let editor = CGSize(width: 920, height: 460)
     static let film = CGSize(width: 640, height: 400)
     static let library = CGSize(width: 784, height: 560)
+    /// Around a card in a list, for the ring of one that is chosen.
+    static let ringRoom: CGFloat = 6
     static let libraryLeast = CGSize(width: 408, height: 320)
   }
 
@@ -71,14 +73,18 @@ enum Theme {
   /// Colours that lie on a picture, which can have any colour itself. They are the same in light and dark.
   enum OnPicture {
     static let line = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.95)
-    static let edge = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.45)
+    static let edge = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.8)
     static let shade = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.07, alpha: 0.45)
     /// Quiets the picture below the buttons.
     static let veil = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.07, alpha: 0.24)
-    /// The material of every tag and button.
+    /// The material of everything that says something.
     static let plate = NSColor(srgbRed: 0.13, green: 0.13, blue: 0.15, alpha: 0.94)
-    static let plateHover = NSColor(srgbRed: 0.3, green: 0.3, blue: 0.33, alpha: 0.98)
-    static let platePressed = NSColor(srgbRed: 0.06, green: 0.06, blue: 0.07, alpha: 1)
+    /// The material of a button, which gets darker with every step.
+    static let button = NSColor(srgbRed: 0.27, green: 0.27, blue: 0.3, alpha: 0.96)
+    static let buttonHover = NSColor(srgbRed: 0.16, green: 0.16, blue: 0.18, alpha: 0.98)
+    static let buttonPressed = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.06, alpha: 1)
+    static let dangerHover = NSColor(srgbRed: 0.53, green: 0.05, blue: 0.05, alpha: 1)
+    static let dangerPressed = NSColor(srgbRed: 0.36, green: 0.03, blue: 0.03, alpha: 1)
     static let text = NSColor(srgbRed: 0.98, green: 0.98, blue: 0.99, alpha: 1)
     static let danger = NSColor(srgbRed: 0.76, green: 0.14, blue: 0.13, alpha: 0.98)
     static let record = NSColor(srgbRed: 0.93, green: 0.2, blue: 0.18, alpha: 1)
@@ -93,18 +99,31 @@ enum Theme {
   enum Accent {
     static var fill: NSColor { .controlAccentColor }
 
-    /// The accent of the user as the ground of words, and the colour of the words on it. Words need more contrast than
-    /// the system gives them on some of its accents, so a dark accent gets a little darker and a light one dark words.
-    static var main: (fill: NSColor, text: NSColor) {
-      let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .systemBlue
-      guard accent.contrast(to: .white) >= 2.9 else {
-        return (accent, NSColor(srgbRed: 0.08, green: 0.08, blue: 0.09, alpha: 1))
-      }
-      var fill = accent
-      while fill.contrast(to: .white) < 4.6 {
+    /// The accent of the user as the ground of words, and the colour of the words on it.
+    static var main: (fill: NSColor, text: NSColor) { main(.normal, in: false) }
+
+    /// Words need more contrast than the system gives them on some of its accents, so a dark accent gets a little darker
+    /// and a light one dark words. Every step makes it darker. In a dark window every button gets lighter instead, and so
+    /// the same steps are taken the other way.
+    static func main(
+      _ state: CardButton.State, in darkWindow: Bool, of accent: NSColor = .controlAccentColor
+    ) -> (fill: NSColor, text: NSColor) {
+      var fill = accent.usingColorSpace(.sRGB) ?? .systemBlue
+      let isLight = fill.contrast(to: .white) < 2.9
+      while !isLight, fill.contrast(to: .white) < 4.6 {
         fill = fill.blended(withFraction: 0.04, of: .black) ?? .black
       }
-      return (fill, .white)
+      let step = isLight ? 0.08 : darkWindow ? 0.1 : 0.15
+      let steps: CGFloat =
+        switch state {
+        case .normal: darkWindow ? 2 : 0
+        case .hovered: 1
+        case .pressed: darkWindow ? 0 : 2
+        }
+      return (
+        fill.blended(withFraction: steps * step, of: .black) ?? fill,
+        isLight ? NSColor(srgbRed: 0.08, green: 0.08, blue: 0.09, alpha: 1) : .white
+      )
     }
   }
 
@@ -116,6 +135,10 @@ enum Theme {
     }
     static let pressed = NSColor(name: nil) {
       NSColor(white: $0.isDark ? 1 : 0, alpha: $0.isDark ? 0.2 : 0.16)
+    }
+    /// A button that is seen before the pointer is on it takes `hover` and `pressed` one step earlier.
+    static let held = NSColor(name: nil) {
+      NSColor(white: $0.isDark ? 1 : 0, alpha: $0.isDark ? 0.28 : 0.24)
     }
     /// The edge of a swatch, which has to be seen around white in light and around black in dark.
     static let edge = NSColor(name: nil) {

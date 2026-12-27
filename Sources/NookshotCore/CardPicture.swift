@@ -5,14 +5,14 @@ extension Bitmap {
   private static let leastShown: CGFloat = 0.72
   /// How much larger than on the screen a small picture may become to fill a card.
   private static let mostEnlarged: CGFloat = 1.25
-  /// The ground starts with this many pixels in a row, and gets twice as many in each step.
-  private static let groundSide: CGFloat = 12
-  private static let groundSteps = 5
+  /// How bright the ground is, and how much it leans to the colour of the picture.
+  private static let groundTone = 0.2
+  private static let groundLean = 0.14
 
   /// The picture as it lies in a card of `size` points, always of that size and without anything transparent.
   ///
-  /// It fills the card. When too much would be lost or it would have to be blown up, all of it lies on a dark and
-  /// blurred copy of itself, `inset` from the edges and with corners of `radius`.
+  /// It fills the card. When too much would be lost or it would have to be blown up, all of it lies on one
+  /// dark tone that leans to its colour, `inset` from the edges and with corners of `radius`.
   package func card(_ size: CGSize, scale: CGFloat, inset: CGFloat, radius: CGFloat) throws
     -> Bitmap
   {
@@ -27,7 +27,8 @@ extension Bitmap {
     if fitting / filling >= Self.leastShown, filling <= Self.mostEnlarged, image.isOpaque {
       context.draw(image, in: whole.holding(points, times: filling))
     } else {
-      try drawGround(in: context, whole)
+      context.setFillColor(try groundColor())
+      context.fill(whole)
       let room = whole.insetBy(dx: inset, dy: inset)
       let factor = min(1, room.width / points.width, room.height / points.height)
       let area = whole.holding(points, times: factor).aligned(to: scale)
@@ -50,39 +51,32 @@ extension Bitmap {
     return Bitmap(image: try canvas.image(), scale: scale)
   }
 
-  /// A few large soft patches in the colours of the picture, dark enough for it to stand out.
-  private func drawGround(in context: CGContext, _ area: CGRect) throws {
-    var ground = image
-    for step in 0..<Self.groundSteps {
-      let side = Self.groundSide * CGFloat(1 << step)
-      let canvas = try Canvas(
-        size: CGSize(width: side, height: (side * area.height / area.width).rounded()),
-        opaque: true)
-      let context = canvas.context
-      let bounds = CGRect(x: 0, y: 0, width: context.width, height: context.height)
-      context.setFillColor(gray: 0.45, alpha: 1)
-      context.fill(bounds)
-      context.interpolationQuality = .high
-      // The whole picture, so that no part of it decides the colour alone.
-      context.draw(ground, in: bounds)
-      let sharp = try canvas.image()
-      // The mean of the picture and its four neighbours: a half, a third, a quarter and a fifth on top of each other.
-      for (index, (x, y)) in [(-1, 0), (1, 0), (0, -1), (0, 1)].enumerated() {
-        context.setAlpha(1 / CGFloat(index + 2))
-        context.draw(sharp, in: bounds.offsetBy(dx: CGFloat(x), dy: CGFloat(y)))
+  /// The same dark tone for every picture, with a little of the mean colour of this one.
+  private func groundColor() throws -> CGColor {
+    let side = 16
+    let canvas = try Canvas(size: CGSize(width: side, height: side), opaque: true)
+    let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+    canvas.context.setFillColor(gray: 0.5, alpha: 1)
+    canvas.context.fill(bounds)
+    canvas.context.interpolationQuality = .high
+    canvas.context.draw(image, in: bounds)
+    let pixels = try canvas.pixels()
+    var mean = (red: 0.0, green: 0.0, blue: 0.0)
+    for y in 0..<side {
+      for x in 0..<side {
+        let pixel = pixels[x, y]
+        mean.red += Double(pixel.red)
+        mean.green += Double(pixel.green)
+        mean.blue += Double(pixel.blue)
       }
-      ground = try canvas.image()
     }
-    // A little larger, so that the edges of the small picture stay outside.
-    context.draw(ground, in: area.insetBy(dx: -area.width / 12, dy: -area.height / 12))
-    let colors = [0.52, 0.74].map { CGColor(srgbRed: 0.04, green: 0.04, blue: 0.06, alpha: $0) }
-    // SAFETY: without places for the colours there is no pointer.
-    guard
-      let shade = unsafe CGGradient(
-        colorsSpace: context.colorSpace, colors: colors as CFArray, locations: nil)
-    else { return }
-    context.drawLinearGradient(
-      shade, start: CGPoint(x: 0, y: area.maxY), end: CGPoint(x: 0, y: area.minY), options: [])
+    let whole = Double(side * side) * 255
+    let gray = (mean.red + mean.green + mean.blue) / 3
+    func tone(_ sum: Double) -> Double {
+      Self.groundTone + Self.groundLean * (sum - gray) / whole
+    }
+    return CGColor(
+      srgbRed: tone(mean.red), green: tone(mean.green), blue: tone(mean.blue), alpha: 1)
   }
 }
 

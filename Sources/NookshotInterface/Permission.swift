@@ -74,7 +74,7 @@ package final class PermissionModel {
   package var title: String {
     switch state {
     case .missing, .refused, .asked: "Screen Recording is off"
-    case .outdated: "Screen Recording is outdated"
+    case .outdated: "Allow Screen Recording again"
     case .allowed: "Screen Recording is on"
     }
   }
@@ -97,13 +97,14 @@ package struct PermissionView: View {
     VStack(spacing: Theme.Space.wide) {
       Image(nsImage: Logo.image(side: Theme.Size.mark)).accessibilityHidden(true)
       Text(model.title).font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.center)
-      VStack(spacing: Theme.Space.medium) {
-        Button(model.button) { Task { await model.proceed() } }
-          .buttonStyle(LargeButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
+      // Side by side, so that the window has one height.
+      HStack(spacing: Theme.Space.small) {
         if model.state == .asked {
           Button("Open Settings") { model.openSettings() }
             .buttonStyle(LargeButtonStyle(isMain: false))
         }
+        Button(model.button) { Task { await model.proceed() } }
+          .buttonStyle(LargeButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
       }
     }
     .padding(Theme.Space.huge)
@@ -114,17 +115,19 @@ package struct PermissionView: View {
 /// What can be done in a window. The main one has the accent also while another program is in front.
 private struct LargeButtonStyle: ButtonStyle {
   let isMain: Bool
+  @Environment(\.colorScheme) private var scheme
 
   func makeBody(configuration: Configuration) -> some View {
     let isPressed = configuration.isPressed
-    let main = CardButton.colors(
-      isPressed ? .pressed : .normal, isMain: true, isDangerous: false)
+    let main = Theme.Accent.main(isPressed ? .pressed : .normal, in: scheme == .dark)
     let colors =
-      isMain ? main : (isPressed ? Theme.Window.pressed : Theme.Window.hover, .labelColor)
+      isMain
+      ? (main.fill, main.text)
+      : (isPressed ? Theme.Window.pressed : Theme.Window.hover, .labelColor)
     configuration.label.font(.system(size: 13, weight: .medium))
-      .foregroundStyle(Color(nsColor: colors.text))
+      .foregroundStyle(Color(nsColor: colors.1))
       .frame(minWidth: Theme.Size.fieldWidth, minHeight: Theme.Size.mainButton)
-      .background(Color(nsColor: colors.plate), in: .rect(cornerRadius: Theme.Radius.control))
+      .background(Color(nsColor: colors.0), in: .rect(cornerRadius: Theme.Radius.control))
   }
 }
 

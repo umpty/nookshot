@@ -79,15 +79,15 @@ final class TrimBar: NSView {
 
   // MARK: Places
 
-  /// Where the pictures are. The grips lie outside of what they hold.
-  private var film: CGRect { bounds.insetBy(dx: Theme.Size.grip, dy: 0) }
+  /// Where the times are. The strip is as wide as the picture above it, and at both ends a grip lies on it.
+  private var track: CGRect { bounds.insetBy(dx: Theme.Size.grip, dy: 0) }
 
   private func place(of time: Double) -> CGFloat {
-    film.minX + film.width * CGFloat(range.duration > 0 ? time / range.duration : 0)
+    track.minX + track.width * CGFloat(range.duration > 0 ? time / range.duration : 0)
   }
 
   private func time(at place: CGFloat) -> Double {
-    Double((place - film.minX) / max(1, film.width)) * range.duration
+    Double((place - track.minX) / max(1, track.width)) * range.duration
   }
 
   private func frame(of part: Part) -> CGRect {
@@ -112,15 +112,15 @@ final class TrimBar: NSView {
     let radius = Theme.Radius.control
     context.saveGState()
     context.addPath(
-      CGPath.round(film, radius))
+      CGPath.round(bounds, radius))
     context.clip()
     context.setFillColor(Theme.Window.background.cgColor)
-    context.fill(film)
+    context.fill(bounds)
     drawStrip(context, aligned)
     context.setFillColor(Theme.Window.shade.cgColor)
     context.fill([
-      CGRect(x: film.minX, y: 0, width: start - film.minX, height: bounds.height),
-      CGRect(x: end, y: 0, width: film.maxX - end, height: bounds.height),
+      CGRect(x: 0, y: 0, width: start, height: bounds.height),
+      CGRect(x: end, y: 0, width: bounds.maxX - end, height: bounds.height),
     ])
     context.restoreGState()
     drawFrame(context, from: start, to: end)
@@ -129,11 +129,11 @@ final class TrimBar: NSView {
 
   private func drawStrip(_ context: CGContext, _ aligned: (CGFloat) -> CGFloat) {
     guard !strip.isEmpty else { return }
-    let width = film.width / CGFloat(strip.count)
+    let width = bounds.width / CGFloat(strip.count)
     context.interpolationQuality = .high
     for (index, picture) in strip.enumerated() {
-      let left = aligned(film.minX + CGFloat(index) * width)
-      let right = aligned(film.minX + CGFloat(index + 1) * width)
+      let left = aligned(CGFloat(index) * width)
+      let right = aligned(CGFloat(index + 1) * width)
       let area = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
       let scale = max(area.width / CGFloat(picture.width), area.height / CGFloat(picture.height))
       let size = CGSize(
@@ -154,7 +154,7 @@ final class TrimBar: NSView {
   private func drawFrame(_ context: CGContext, from start: CGFloat, to end: CGFloat) {
     let grip = Theme.Size.grip
     let radius = Theme.Radius.control
-    let (fill, text) = Theme.Accent.main
+    let (fill, text) = Theme.Accent.main(.normal, in: effectiveAppearance.isDark)
     let line = Theme.Line.strong
     context.addPath(
       .round(
