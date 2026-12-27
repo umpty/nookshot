@@ -8,7 +8,7 @@ Not released yet.
 
 ## Install and update
 
-Needs macOS 15 or newer. Open the disk image and drag Nookshot to Applications. Do the same to update.
+Needs macOS 15 or newer. Open the disk image and drag Nookshot to Applications. To update, quit Nookshot first and do the same.
 
 The application is not signed with an Apple certificate. When the disk image was downloaded with a browser, macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
 
@@ -47,7 +47,9 @@ The picture waits in the corner, and goes nowhere until you say so. With the poi
 | Drag | Give the file to another program |
 | Swipe or drag to the edge | Close |
 
-The last captures are in the menu under Recent, and open in the editor.
+Nothing is lost by itself: a capture that you neither copied, saved, dragged, closed nor deleted is in the corner again after a restart or a crash. When there is no room for all of them, the older ones wait.
+
+The last captures are in the menu under Recent, and open in the editor. With ⌥ held, Recent deletes them. All Captures shows every one of them: return opens, ⌫ deletes.
 
 ### Editor
 
@@ -67,7 +69,7 @@ The last captures are in the menu under Recent, and open in the editor.
 - Without a mouse: return puts a mark in the middle, tab goes through them.
 - ⌘Z and ⇧⌘Z undo and redo everything since the editor opened.
 - Pinch or ⌘ scroll to zoom, scroll or drag with space to move. ⌘0 fits, ⌘1 is the real size.
-- ⌘C copies and closes. ⌘S saves. The file symbol can be dragged to another program. Escape closes, and the preview comes back when the picture went nowhere.
+- ⌘C copies and closes. ⌘S saves. ⌘⌫ deletes the capture. The file symbol can be dragged to another program. Escape closes, and the preview comes back when the picture went nowhere.
 
 The picture that was taken stays in the history, and the marks stay objects: opened again, they can still be moved or removed.
 
@@ -75,7 +77,7 @@ The picture that was taken stays in the history, and the marks stay objects: ope
 
 ### Recording
 
-Drag to record an area, click a window to record it alone, or click beside all windows to record the screen. Before that, one key each changes how:
+Drag to record an area, click a window to record it alone, or click beside all windows to record the screen. Before that, one key each changes how, for this one recording. What it starts with is in Settings.
 
 | Key | |
 |---|---|
@@ -85,7 +87,7 @@ Drag to record an area, click a window to record it alone, or click beside all w
 | P | Pointer |
 | C | Clicks |
 
-While it runs, the menu bar shows a red dot and the time. Click it to stop, or press the keys again. Nothing of Nookshot is in the recording. A window that is recorded alone has a sign of macOS in its title bar, in place of its buttons. An area drawn around the window has none.
+While it runs, the menu bar shows a red dot, the time, and a microphone when that is on. Click it to stop, or press the keys again. Nothing of Nookshot is in the recording. A window that is recorded alone has a sign of macOS in its title bar, in place of its buttons. An area drawn around the window has none.
 
 It ends in the corner like a picture. ⌘C copies the file, and Edit opens it to cut the start and the end:
 
@@ -98,9 +100,11 @@ A recording is on the disk while it is made. When the Mac or Nookshot stops in t
 
 ## Configuration
 
-Everything is in Settings: what happens after a capture, the side and size of the preview, the folder, the name, PNG or JPG with its quality, full or single density, the shadow of windows, how many captures the history keeps, and for recordings the format, H.264 or HEVC, frames per second, sound, pointer and clicks. H.264 goes up to 4096 pixels, and a larger screen is made smaller for it. A name can use `{date}`, `{time}`, `{app}` and `{size}`.
+Everything is in Settings: what happens after a capture, the side and size of the preview, the folder, the name, PNG or JPG with its quality, full or single density, the shadow of windows, how many captures the history keeps and how much space they take, and for recordings the format, H.264 or HEVC, frames per second, sound, pointer and clicks. H.264 goes up to 4096 pixels, and a larger screen is made smaller for it. A name can use `{date}`, `{time}`, `{app}` and `{size}`.
 
 Colours are converted to sRGB, so a picture looks the same on every display. An existing file is never replaced.
+
+The history lies in `~/Library/Application Support/Nookshot/History`, readable by you only. Time Machine leaves it out.
 
 ## Development
 

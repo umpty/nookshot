@@ -128,11 +128,13 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
 
 @MainActor
 @Suite struct PreviewTests {
-  @Test func previewsStackAndTheOldestLeaves() async throws {
+  @Test func previewsStackAndTheOldestWaits() async throws {
     try await withBench { bench in
       for _ in 0..<6 { await bench.capturer.take(.screen) }
       let height = PreviewSize.medium.card(for: CGSize(width: 1200, height: 800)).height
-      #expect(bench.previews.entries.count == Int((760 - 32 + 12) / (height + 12)))
+      #expect(bench.previews.entries.count == 6)
+      #expect(
+        bench.previews.entries.filter(\.isShown).count == Int((760 - 32 + 12) / (height + 12)))
       bench.store.update { $0.previewSide = .right }
       bench.previews.arrange()
       let newest = try #require(bench.previews.entries.first?.card.host)
@@ -224,6 +226,7 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
     func act(_ action: CardAction, on id: UUID) {}
     func file(of id: UUID) -> URL? { nil }
     func previewClosed(_ id: UUID) {}
+    func fileWasTaken(of id: UUID) {}
   }
 
   @Test func dragToTheEdgeClosesAndDragWithoutAFileDoesNothing() async throws {
@@ -414,6 +417,38 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
     #expect(hotKeys.listening == nil)
   }
 
+  /// Whoever leaves the field must not leave the keys of all programs with it.
+  @Test func recorderEndsWhenItsWindowLosesTheKeyboard() throws {
+    let hotKeys = FakeHotKeys()
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: .titled,
+      backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let recorder = ShortcutRecorder(name: "Area")
+    recorder.frame = NSRect(x: 10, y: 10, width: 100, height: 24)
+    recorder.listen = { hotKeys.listen(with: $0, heard: $1) }
+    var recording: [Bool] = []
+    recorder.recording = { recording.append($0) }
+    window.contentView?.addSubview(recorder)
+    func begin() throws {
+      recorder.begin()
+      recorder.flagsChanged(with: try flags(.command))
+      #expect(hotKeys.listening == .command && recording.last == true)
+    }
+    let center = NotificationCenter.default
+    let ends: [() throws -> Void] = [
+      { center.post(name: NSWindow.didResignKeyNotification, object: window) },
+      { center.post(name: NSWindow.willCloseNotification, object: window) },
+      { recorder.endForClick(try mouse(.leftMouseDown, 200, 80)) },
+      { recorder.removeFromSuperview() },
+    ]
+    for end in ends {
+      try begin()
+      try end()
+      #expect(hotKeys.listening == nil && recording.last == false)
+    }
+  }
+
   @Test func modifiersSurviveBothWays() {
     let all: Shortcut.Modifiers = [.control, .option, .shift, .command]
     #expect(Shortcut.Modifiers(all.flags) == all)
@@ -502,7 +537,8 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
   @Test func permissionLeadsFromMissingToAllowed() async throws {
     let screen = FakeScreen()
     screen.isAllowed = false
-    let model = PermissionModel(screen: screen, hadPermission: false)
+    let model = PermissionModel(
+      screen: screen, store: PreferencesStore(defaults: MemoryStorage()))
     var reopened = 0
     model.reopen = { reopened += 1 }
     #expect(model.state == .missing)
@@ -523,11 +559,31 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
   @Test func permissionOfAnEarlierVersionIsForgottenFirst() async throws {
     let screen = FakeScreen()
     screen.isAllowed = false
-    let model = PermissionModel(screen: screen, hadPermission: true)
+    let store = PreferencesStore(defaults: MemoryStorage())
+    store.permittedBuild = "another"
+    let model = PermissionModel(screen: screen, store: store)
     #expect(model.state == .outdated)
     try Pictures.draw(PermissionWindow(model: model).content, named: "permission-outdated")
     await model.proceed()
     #expect(screen.forgotAccess == 1 && screen.askedForAccess == 1)
+  }
+
+  @Test func refusedPermissionLeadsToTheSystemSettings() async throws {
+    let screen = FakeScreen()
+    screen.isAllowed = false
+    let store = PreferencesStore(defaults: MemoryStorage())
+    await PermissionModel(screen: screen, store: store).proceed()
+    #expect(screen.askedForAccess == 1 && store.wasAsked)
+    // The next start, after the user said no.
+    let model = PermissionModel(screen: screen, store: store)
+    #expect(model.state == .refused && model.button == "Open Settings")
+    await model.proceed()
+    #expect(screen.openedSettings == 1 && screen.askedForAccess == 1)
+    // Switched off by the user, in the same build.
+    store.permittedBuild = "one"
+    let later = PermissionModel(screen: screen, store: store)
+    #expect(later.state == .refused && later.title == "Screen Recording is off")
+    try Pictures.draw(PermissionWindow(model: later).content, named: "permission-refused")
   }
 
   private func choose(_ item: NSMenuItem?) throws {

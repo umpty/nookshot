@@ -32,12 +32,20 @@ package struct Preferences: Sendable, Equatable {
   package var windowShadow = true
   package var sound = false
   package var historyLimit = 50
+  /// In billions of bytes. Zero is no limit.
+  package var historySize = 5
   package var film = FilmOptions()
   /// What the editor starts with.
   package var tool = Tool.arrow
   package var styles: [Tool: Style] = [:]
 
   package static let historyLimits = [0, 10, 50, 200, 1000]
+  package static let historySizes = [1, 5, 20, 50, 0]
+
+  package var history: History.Limit {
+    History.Limit(count: historyLimit, bytes: Int64(historySize) * 1_000_000_000)
+  }
+
   package static let qualities = 0.3...1.0
 
   package init() {}
@@ -74,11 +82,14 @@ package final class PreferencesStore {
     static let windowShadow = "windowShadow"
     static let sound = "sound"
     static let historyLimit = "historyLimit"
+    static let historySize = "historySize"
     static let film = "film"
     static let tool = "tool"
     static let styles = "styles"
     static let lastArea = "lastArea"
     static let hadPermission = "hadPermission"
+    static let permittedBuild = "permittedBuild"
+    static let wasAsked = "wasAsked"
   }
 
   private let defaults: any PreferencesStorage
@@ -110,6 +121,18 @@ package final class PreferencesStore {
   package var hadPermission: Bool {
     get { defaults.object(forKey: Key.hadPermission) as? Bool ?? false }
     set { defaults.set(newValue, forKey: Key.hadPermission) }
+  }
+
+  /// The build that could record the screen.
+  package var permittedBuild: String? {
+    get { defaults.string(Key.permittedBuild) }
+    set { defaults.set(newValue, forKey: Key.permittedBuild) }
+  }
+
+  /// Whether the system asked for the permission already, which it does once.
+  package var wasAsked: Bool {
+    get { defaults.object(forKey: Key.wasAsked) as? Bool ?? false }
+    set { defaults.set(newValue, forKey: Key.wasAsked) }
   }
 
   private static func read(_ defaults: any PreferencesStorage) -> Preferences {
@@ -152,6 +175,9 @@ package final class PreferencesStore {
     if let value = defaults.object(forKey: Key.historyLimit) as? Int, 0...10_000 ~= value {
       result.historyLimit = value
     }
+    if let value = defaults.object(forKey: Key.historySize) as? Int, 0...100_000 ~= value {
+      result.historySize = value
+    }
     if let data = defaults.data(Key.film),
       let film = try? JSONDecoder().decode(FilmOptions.self, from: data)
     {
@@ -180,6 +206,7 @@ package final class PreferencesStore {
     defaults.set(value.windowShadow, forKey: Key.windowShadow)
     defaults.set(value.sound, forKey: Key.sound)
     defaults.set(value.historyLimit, forKey: Key.historyLimit)
+    defaults.set(value.historySize, forKey: Key.historySize)
     defaults.set(try? JSONEncoder().encode(value.film), forKey: Key.film)
     defaults.set(value.tool.rawValue, forKey: Key.tool)
     defaults.set(try? JSONEncoder().encode(value.styles), forKey: Key.styles)

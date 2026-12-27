@@ -19,7 +19,10 @@ package struct Capture: Sendable, Identifiable {
   }
 }
 
-/// The last captures on disk, readable by this user only.
+/// The captures on disk, readable by this user only.
+///
+/// A capture is open until somebody copied, saved, dragged, closed or deleted it. An open one is never removed, also
+/// when the history is off, so that it is there again after a crash or a restart.
 package actor History {
   package struct Entry: Sendable, Codable, Identifiable, Equatable {
     package let id: UUID
@@ -27,158 +30,166 @@ package actor History {
     package let application: String?
     /// What is known about a recording. Nothing for a picture.
     package let film: FilmFacts?
+    package var isOpen = false
+    /// Whether its record or its file cannot be read.
+    package var isDamaged = false
 
-    package init(id: UUID, date: Date, application: String?, film: FilmFacts? = nil) {
+    package init(
+      id: UUID, date: Date, application: String?, film: FilmFacts? = nil, isOpen: Bool = false
+    ) {
       self.id = id
       self.date = date
       self.application = application
       self.film = film
+      self.isOpen = isOpen
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, date, application, film, isOpen }
+
+    package init(from decoder: any Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      id = try values.decode(UUID.self, forKey: .id)
+      date = try values.decode(Date.self, forKey: .date)
+      application = try values.decodeIfPresent(String.self, forKey: .application)
+      film = try values.decodeIfPresent(FilmFacts.self, forKey: .film)
+      isOpen = try values.decodeIfPresent(Bool.self, forKey: .isOpen) ?? false
+    }
+
+    /// Whether a recording goes on, or was cut off.
+    package var isUnfinished: Bool { film != nil && film?.duration == nil }
+  }
+
+  package struct Limit: Sendable, Equatable {
+    package let count: Int
+    /// Zero is no limit.
+    package let bytes: Int64
+
+    package init(count: Int, bytes: Int64 = 0) {
+      self.count = count
+      self.bytes = bytes
     }
   }
 
-  package struct FilmFacts: Sendable, Codable, Equatable {
-    /// Its length in seconds. Missing as long as the recording goes on, and after it was cut off.
-    package let duration: Double?
-
-    package init(duration: Double?) { self.duration = duration }
-  }
-
-  /// The part of a recording that is wanted, in seconds.
-  private struct Cut: Codable {
-    var version = 1
-    let start: Double
-    let end: Double
-  }
-
-  private struct Record: Codable {
+  struct Record: Codable {
     var version = 1
     let entry: Entry
   }
 
-  private static let version = 1
+  static let version = 1
   private static let pictureName = "picture.png"
   private static let recordName = "capture.json"
   private static let drawingName = "drawing.json"
-  private static let filmName = "recording.mov"
-  private static let cutName = "cut.json"
+  /// What the name of a file ends with that is only useful when it is complete.
+  package static let partSuffix = ".part"
   private static let ownerOnly = [FileAttributeKey.posixPermissions: 0o700]
 
-  package let root: URL
-  private var limit: Int
+  package nonisolated let root: URL
+  private var limit: Limit
   private var known: [Entry]?
   private var held: Set<UUID> = []
+  private var sizes: [UUID: Int64] = [:]
+  private var isReady: Bool
 
-  package init(root: URL, limit: Int) {
+  /// With `waits` nothing is removed until `begin` is called, because another copy of the application may still write.
+  package init(root: URL, limit: Limit, waits: Bool = false) {
     self.root = root
     self.limit = limit
+    isReady = !waits
+  }
+
+  /// Reads the folder again, now that nobody else writes to it.
+  package func begin() {
+    known = nil
+    sizes = [:]
+    isReady = true
+    for entry in entries where entry.film != nil {
+      let folder = folder(of: entry.id)
+      let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+      for file in files where file.hasSuffix(Self.partSuffix) {
+        try? FileManager.default.removeItem(at: folder.appending(path: file))
+      }
+    }
   }
 
   /// Newest first.
   package var entries: [Entry] {
     if let known { return known }
     let folders =
-      (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil))
-      ?? []
-    let found = folders.compactMap { folder -> Entry? in
-      guard
-        let data = try? Data(contentsOf: folder.appending(path: Self.recordName)),
-        let record = try? JSONDecoder().decode(Record.self, from: data),
-        record.version == Self.version, record.entry.id.uuidString == folder.lastPathComponent
-      else { return nil }
-      return record.entry
-    }
-    let sorted = found.sorted { $0.date > $1.date }
+      (try? FileManager.default.contentsOfDirectory(
+        at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    let sorted = folders.compactMap(Self.entry).sorted { $0.date > $1.date }
     known = sorted
     return sorted
   }
 
-  package func add(_ capture: Capture) throws {
-    guard limit > 0 else { return }
-    let folder = folder(of: capture.id)
-    let entry = Entry(id: capture.id, date: capture.date, application: capture.application)
-    let before = entries
-    try FileManager.default.createDirectory(
-      at: folder, withIntermediateDirectories: true, attributes: Self.ownerOnly)
-    do {
-      try capture.picture.encoded(as: .png).write(to: folder.appending(path: Self.pictureName))
-      try write(entry)
-    } catch {
-      try? FileManager.default.removeItem(at: folder)
-      throw error
+  /// What is in `folder`. One that is ours but cannot be read is damaged, and all others are none of our business.
+  private static func entry(in folder: URL) -> Entry? {
+    guard let id = UUID(uuidString: folder.lastPathComponent) else { return nil }
+    if let data = try? Data(contentsOf: folder.appending(path: recordName)),
+      let record = try? JSONDecoder().decode(Record.self, from: data),
+      record.version == version, record.entry.id == id
+    {
+      return record.entry
     }
-    known = [entry] + before.filter { $0.id != entry.id }
-    prune()
+    let changed = try? folder.resourceValues(forKeys: [.contentModificationDateKey])
+    var entry = Entry(
+      id: id, date: changed?.contentModificationDate ?? .distantPast, application: nil)
+    entry.isDamaged = true
+    return entry
   }
 
-  private func write(_ entry: Entry) throws {
+  package nonisolated func folder(of id: UUID) -> URL {
+    root.appending(path: id.uuidString, directoryHint: .isDirectory)
+  }
+
+  func prepareFolder(of id: UUID) throws {
+    try FileManager.default.createDirectory(
+      at: folder(of: id), withIntermediateDirectories: true, attributes: Self.ownerOnly)
+    // A copy of what was on the screen does not belong into a backup that is kept for years.
+    var root = root
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? root.setResourceValues(values)
+  }
+
+  func write(_ entry: Entry) throws {
     try JSONEncoder().encode(Record(entry: entry)).write(
       to: folder(of: entry.id).appending(path: Self.recordName), options: .atomic)
   }
 
-  // MARK: Recordings
-
-  /// Makes room for a recording, and returns where it is written while it is made. It is held until it is released.
-  package func beginFilm(_ id: UUID, date: Date, application: String?) throws -> URL {
-    let entry = Entry(
-      id: id, date: date, application: application, film: FilmFacts(duration: nil))
-    let before = entries
-    try FileManager.default.createDirectory(
-      at: folder(of: id), withIntermediateDirectories: true, attributes: Self.ownerOnly)
-    try write(entry)
-    held.insert(id)
-    known = [entry] + before
-    return filmFile(of: id)
-  }
-
-  /// Remembers that a recording has its whole length. When that cannot be written, it is recovered at the next start.
-  package func completeFilm(_ id: UUID, duration: Double) -> Entry? {
-    guard let old = entries.first(where: { $0.id == id }) else { return nil }
-    let entry = Entry(
-      id: id, date: old.date, application: old.application, film: FilmFacts(duration: duration))
-    known = entries.map { $0.id == id ? entry : $0 }
-    try? write(entry)
-    prune()
-    return entry
-  }
-
-  /// Recordings that were cut off, by a crash for example.
-  package var unfinishedFilms: [Entry] {
-    entries.filter { $0.film != nil && $0.film?.duration == nil && !held.contains($0.id) }
-  }
-
-  package func filmFile(of id: UUID) -> URL { folder(of: id).appending(path: Self.filmName) }
-
-  /// Keeps an entry over the limit, because it is in use.
-  package func hold(_ id: UUID) { held.insert(id) }
-
-  package func release(_ id: UUID) {
-    held.remove(id)
-    prune()
-  }
-
-  /// The part of a recording that is wanted. All of it, when none was chosen or it cannot be read.
-  package func range(of id: UUID, duration: Double) -> FilmRange {
-    var range = FilmRange(duration: duration)
-    let file = folder(of: id).appending(path: Self.cutName)
-    if let data = try? Data(contentsOf: file),
-      let cut = try? JSONDecoder().decode(Cut.self, from: data),
-      cut.version == Self.version
-    {
-      range.setEnd(cut.end)
-      range.setStart(cut.start)
-    }
-    return range
-  }
-
-  package func set(_ range: FilmRange, for id: UUID) throws {
-    try JSONEncoder().encode(Cut(start: range.start, end: range.end)).write(
-      to: folder(of: id).appending(path: Self.cutName), options: .atomic)
+  /// Puts `entry` in the place of the one with the same number, or at the start.
+  func know(_ entry: Entry) {
+    let all = entries
+    known =
+      all.contains { $0.id == entry.id }
+      ? all.map { $0.id == entry.id ? entry : $0 } : [entry] + all
+    sizes[entry.id] = nil
   }
 
   // MARK: Pictures
 
+  /// Keeps an open capture. `png` is its picture.
+  package func add(_ entry: Entry, png: Data) throws {
+    // The list has to be read before the folder is there, or it would be in it twice.
+    _ = entries
+    do {
+      try prepareFolder(of: entry.id)
+      try png.write(to: pictureFile(of: entry.id))
+      try write(entry)
+    } catch {
+      try? FileManager.default.removeItem(at: folder(of: entry.id))
+      throw error
+    }
+    know(entry)
+    prune()
+  }
+
+  package nonisolated func pictureFile(of id: UUID) -> URL {
+    folder(of: id).appending(path: Self.pictureName)
+  }
+
   package func picture(of id: UUID) throws -> Bitmap {
-    try Bitmap.decoded(Data(contentsOf: folder(of: id).appending(path: Self.pictureName)))
+    try Bitmap.decoded(Data(contentsOf: pictureFile(of: id)))
   }
 
   /// What was drawn on a capture. Nothing, when it was never edited.
@@ -200,33 +211,82 @@ package actor History {
     }
   }
 
+  // MARK: What stays
+
+  /// Somebody took care of the capture. From now on it is only there as long as the history has room for it.
+  package func close(_ id: UUID) {
+    guard var entry = entries.first(where: { $0.id == id }), entry.isOpen else { return }
+    entry.isOpen = false
+    know(entry)
+    try? write(entry)
+    prune()
+  }
+
+  /// Keeps an entry over the limit, because it is in a window.
+  package func hold(_ id: UUID) { held.insert(id) }
+
+  package func release(_ id: UUID) {
+    held.remove(id)
+    prune()
+  }
+
+  /// Notes that an entry cannot be read, which was only seen when somebody opened it.
+  package func markDamaged(_ id: UUID) {
+    guard var entry = entries.first(where: { $0.id == id }) else { return }
+    entry.isDamaged = true
+    know(entry)
+  }
+
   package func remove(_ id: UUID) throws {
     let folder = folder(of: id)
     if FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
       try FileManager.default.removeItem(at: folder)
     }
     held.remove(id)
+    sizes[id] = nil
     known = entries.filter { $0.id != id }
   }
 
-  package func keep(_ limit: Int) {
+  package func keep(_ limit: Limit) {
     self.limit = limit
     prune()
   }
 
-  private func prune() {
-    let all = entries
-    var kept = Array(all.prefix(limit))
-    for entry in all.dropFirst(limit)
-    where held.contains(entry.id)
-      || (try? FileManager.default.removeItem(at: folder(of: entry.id))) == nil
-    {
-      kept.append(entry)
+  /// How many bytes an entry takes.
+  package func size(of id: UUID) -> Int64 {
+    if let size = sizes[id] { return size }
+    let key = URLResourceKey.totalFileAllocatedSizeKey
+    let files =
+      (try? FileManager.default.contentsOfDirectory(
+        at: folder(of: id), includingPropertiesForKeys: [key])) ?? []
+    let size = files.reduce(Int64(0)) { sum, file in
+      sum + Int64((try? file.resourceValues(forKeys: [key]))?.totalFileAllocatedSize ?? 0)
     }
-    known = kept
+    sizes[id] = size
+    return size
   }
 
-  private func folder(of id: UUID) -> URL {
-    root.appending(path: id.uuidString, directoryHint: .isDirectory)
+  /// Removes the oldest entries that are over the limit. What is open, in use, unfinished or damaged stays.
+  func prune() {
+    guard isReady else { return }
+    var count = 0
+    var bytes: Int64 = 0
+    var kept: [Entry] = []
+    for entry in entries {
+      count += 1
+      if limit.bytes > 0 { bytes += size(of: entry.id) }
+      let isOver = count > limit.count || (limit.bytes > 0 && bytes > limit.bytes)
+      let isNeeded =
+        entry.isOpen || entry.isUnfinished || entry.isDamaged || held.contains(entry.id)
+      if isOver, !isNeeded,
+        (try? FileManager.default.removeItem(at: folder(of: entry.id))) != nil
+      {
+        bytes -= sizes.removeValue(forKey: entry.id) ?? 0
+        count -= 1
+      } else {
+        kept.append(entry)
+      }
+    }
+    known = kept
   }
 }

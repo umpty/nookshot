@@ -7,6 +7,9 @@ package protocol PreviewOwner: AnyObject {
   func act(_ action: CardAction, on id: UUID)
   /// The file to drag out, if it is ready.
   func file(of id: UUID) -> URL?
+  /// Another program took the file, and may still read it.
+  func fileWasTaken(of id: UUID)
+  /// Somebody took care of the capture.
   func previewClosed(_ id: UUID)
 }
 
@@ -20,7 +23,8 @@ package final class Previews {
     let panel: NSPanel
     let display: CGDirectDisplayID
     fileprivate weak var owner: (any PreviewOwner)?
-    var isLeaving = false
+    /// Whether there is room for it.
+    package fileprivate(set) var isShown = false
 
     init(
       id: UUID, card: PreviewCard, panel: NSPanel, display: CGDirectDisplayID,
@@ -75,18 +79,20 @@ package final class Previews {
     card.act = { [weak self] in self?.act($0, on: id) }
     card.file = { [weak entry] in entry?.owner?.file(of: id) }
     card.hovered = { [weak self] in self?.setKeys(for: $0 ? id : nil) }
-    card.moved = { [weak self] in self?.slide(entry, by: $0) }
+    card.moved = { [weak self, weak entry] distance in
+      if let entry { self?.slide(entry, by: distance) }
+    }
     card.released = { [weak self] in $0 ? self?.close(id) : self?.arrange(animated: true) }
     card.dropped = { [weak self] operation in
       if operation.contains(.delete) {
         self?.act(.delete, on: id)
       } else if !operation.isEmpty {
+        self?.entries.first { $0.id == id }?.owner?.fileWasTaken(of: id)
         self?.close(id)
       }
     }
     entries.insert(entry, at: 0)
     arrange(animated: true, entering: entry)
-    place(panel)
     changed()
   }
 
@@ -100,10 +106,10 @@ package final class Previews {
     entries.first { $0.id == id }?.card.show(message: text, isProblem: isProblem)
   }
 
-  package func close(_ id: UUID) {
+  /// Takes the preview away. Its owner hears of it, unless the capture only moves to a window.
+  package func close(_ id: UUID, tellsOwner: Bool = true) {
     guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
     let entry = entries.remove(at: index)
-    entry.isLeaving = true
     setKeys(for: nil)
     let outside = outside(entry)
     if entry.panel.isVisible, !Theme.reducesMotion {
@@ -120,7 +126,7 @@ package final class Previews {
       entry.panel.close()
     }
     arrange(animated: true)
-    entry.owner?.previewClosed(id)
+    if tellsOwner { entry.owner?.previewClosed(id) }
     changed()
   }
 
@@ -129,24 +135,26 @@ package final class Previews {
 
   private func arrange(animated: Bool, entering: Entry?) {
     let stack = PreviewStack(side: preferences().previewSide)
-    var overflow: [UUID] = []
     for (display, entries) in Dictionary(grouping: entries, by: \.display) {
       let area = usableArea(display)
       let frames = stack.frames(for: entries.map(\.card.frame.size), in: area)
       for (index, entry) in entries.enumerated() {
+        // One without room waits, and comes back when others are gone.
         guard index < frames.count else {
-          overflow.append(entry.id)
+          entry.isShown = false
+          entry.panel.orderOut(nil)
           continue
         }
-        if entry === entering {
+        if !entry.isShown {
+          entry.isShown = true
           entry.panel.setFrame(frames[index], display: false)
-          enter(entry)
+          if entry === entering || animated { enter(entry) }
+          place(entry.panel)
         } else {
           move(entry, to: frames[index].origin, animated: animated)
         }
       }
     }
-    for id in overflow { close(id) }
   }
 
   private func enter(_ entry: Entry) {

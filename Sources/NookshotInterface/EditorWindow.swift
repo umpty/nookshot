@@ -23,6 +23,8 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
     package var keep: (Drawing) -> Void
     /// Whether the drawing can be opened again later.
     package var isKept: () -> Bool
+    /// Removes the capture for good.
+    package var delete: () -> Void
     /// Called with the last state, and whether that was copied, saved or dragged out.
     package var closed: (Drawing, Bool) -> Void
     package var remember: (Tool, [Tool: Style]) -> Void
@@ -30,7 +32,7 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
     package init(
       copy: @escaping (Drawing) async -> Bool, save: @escaping (Drawing) async -> String?,
       file: @escaping (Drawing) async -> URL?, keep: @escaping (Drawing) -> Void,
-      isKept: @escaping () -> Bool,
+      isKept: @escaping () -> Bool, delete: @escaping () -> Void,
       closed: @escaping (Drawing, Bool) -> Void, remember: @escaping (Tool, [Tool: Style]) -> Void
     ) {
       self.copy = copy
@@ -38,6 +40,7 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
       self.file = file
       self.keep = keep
       self.isKept = isKept
+      self.delete = delete
       self.closed = closed
       self.remember = remember
     }
@@ -53,6 +56,8 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
   package let canvas: Canvas
   /// Asks what to do with changes that would be lost.
   package var ask: (NSWindow) async -> Choice = EditorWindow.askInSheet
+  /// Asks whether the capture may be deleted.
+  package var confirmDelete: (NSWindow) async -> Bool = NSAlert.confirmDelete
   private let actions: Actions
   private let bar = StyleBar()
   private let tools: ToolBar
@@ -197,6 +202,7 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
         if let problem = await actions.save(drawing) { return say(problem, isProblem: true) }
         delivered = drawing
         say("Saved", isProblem: false)
+      case .delete: if await confirmDelete(window) { actions.delete() }
       }
     }
   }
@@ -207,6 +213,12 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
 
   package func close() {
     if windowShouldClose(window) { window.close() }
+  }
+
+  /// Closes without a question, because the capture is gone.
+  package func discard() {
+    isSure = true
+    window.close()
   }
 
   package func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -242,5 +254,22 @@ package final class EditorWindow: NSObject, NSWindowDelegate {
     case .alertThirdButtonReturn: return .discard
     default: return .stay
     }
+  }
+}
+
+extension NSAlert {
+  /// Asks in `window` whether what it shows may be deleted.
+  @MainActor
+  static func confirmDelete(in window: NSWindow) async -> Bool {
+    await confirmDelete(in: window, count: 1)
+  }
+
+  @MainActor
+  static func confirmDelete(in window: NSWindow, count: Int) async -> Bool {
+    let alert = NSAlert()
+    alert.messageText = count == 1 ? "Delete this capture?" : "Delete \(count) captures?"
+    alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+    alert.addButton(withTitle: "Cancel")
+    return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
   }
 }

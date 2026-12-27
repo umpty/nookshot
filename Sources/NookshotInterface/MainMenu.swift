@@ -14,6 +14,8 @@ package final class MainMenu: NSObject, NSMenuDelegate {
 
   package var take: (Action) -> Void = { _ in }
   package var reopen: (History.Entry) -> Void = { _ in }
+  package var delete: (History.Entry) -> Void = { _ in }
+  package var showAll: () -> Void = {}
   package var showSettings: (SettingsPage) -> Void = { _ in }
 
   package init(store: PreferencesStore, shortcuts: Shortcuts) {
@@ -28,7 +30,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   package func menuNeedsUpdate(_ menu: NSMenu) { if menu === self.menu { build() } }
 
   package func setRecent(_ entries: [History.Entry]) {
-    let complete = entries.filter { $0.film == nil || $0.film?.duration != nil }
+    let complete = entries.filter { !$0.isUnfinished }
     self.entries = Array(complete.prefix(Self.recentCount))
   }
 
@@ -50,12 +52,18 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     recentItem.isEnabled = !entries.isEmpty
     recent.removeAllItems()
     for entry in entries {
-      let time = entry.date.formatted(date: .abbreviated, time: .shortened)
-      let item = item(
-        [entry.application, time, entry.film?.duration?.clock].compactMap(\.self)
-          .joined(separator: "  "), #selector(reopenItem))
+      let item = item(entry.title, #selector(reopenItem))
       item.representedObject = entry.id
       recent.addItem(item)
+      let other = self.item("Delete \(entry.title)", #selector(deleteItem))
+      other.representedObject = entry.id
+      other.isAlternate = true
+      other.keyEquivalentModifierMask = .option
+      recent.addItem(other)
+    }
+    if !entries.isEmpty {
+      recent.addItem(.separator())
+      recent.addItem(item("All Captures…", #selector(allItem)))
     }
     recentItem.submenu = recent
     menu.addItem(recentItem)
@@ -85,7 +93,24 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     }
   }
 
+  @objc private func deleteItem(_ sender: NSMenuItem) {
+    if let entry = entries.first(where: { $0.id == sender.representedObject as? UUID }) {
+      delete(entry)
+    }
+  }
+
+  @objc private func allItem() { showAll() }
+
   @objc private func settingsItem() { showSettings(.general) }
+}
+
+extension History.Entry {
+  /// What a list calls this capture.
+  package var title: String {
+    let time = date.formatted(date: .abbreviated, time: .shortened)
+    if isDamaged { return "Not readable  \(time)" }
+    return [application, time, film?.duration?.clock].compactMap(\.self).joined(separator: "  ")
+  }
 }
 
 /// The menus that give the windows of the application their usual keys. They are never seen.
@@ -124,13 +149,28 @@ package enum StatusIcon {
   private static let face = NSRect(x: 112, y: 116, width: 288, height: 288)
 
   /// The red dot while a recording goes on.
-  package static func recordingIcon() -> NSImage {
-    let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { bounds in
+  package static func recordingIcon(hasMicrophone: Bool = false) -> NSImage {
+    let microphone =
+      hasMicrophone
+      ? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(
+          .init(pointSize: 12, weight: .medium).applying(.init(paletteColors: [.labelColor])))
+      : nil
+    let room = microphone.map { $0.size.width.rounded(.up) + Theme.Space.tiny } ?? 0
+    let image = NSImage(size: NSSize(width: side + room, height: side), flipped: false) { bounds in
       Theme.OnPicture.record.setFill()
-      NSBezierPath(ovalIn: bounds.insetBy(dx: side / 4, dy: side / 4)).fill()
+      NSBezierPath(
+        ovalIn: NSRect(x: 0, y: 0, width: side, height: side).insetBy(dx: side / 4, dy: side / 4)
+      ).fill()
+      if let microphone {
+        microphone.draw(
+          at: NSPoint(x: side, y: ((bounds.height - microphone.size.height) / 2).rounded()),
+          from: .zero, operation: .sourceOver, fraction: 1)
+      }
       return true
     }
-    image.accessibilityDescription = "Stop recording"
+    image.accessibilityDescription =
+      hasMicrophone ? "Stop recording, microphone is on" : "Stop recording"
     return image
   }
 

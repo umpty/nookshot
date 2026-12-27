@@ -45,6 +45,14 @@ package final class SystemCamera: FilmCamera {
   package func start(
     _ order: FilmOrder, into writer: FilmWriter, ended: @escaping @Sendable (FilmProblem?) -> Void
   ) async throws {
+    do { try await record(order, into: writer, ended: ended) } catch {
+      throw ScreenProblem(system: error)
+    }
+  }
+
+  private func record(
+    _ order: FilmOrder, into writer: FilmWriter, ended: @escaping @Sendable (FilmProblem?) -> Void
+  ) async throws {
     let content = try await SCShareableContent.excludingDesktopWindows(
       false, onScreenWindowsOnly: true)
     let configuration = Self.configuration(order.options, size: order.size)
@@ -52,7 +60,7 @@ package final class SystemCamera: FilmCamera {
     switch order.source {
     case .display(let id, let part):
       guard let display = content.displays.first(where: { $0.displayID == id }) else {
-        throw CameraProblem.noDisplay
+        throw ScreenProblem.displayGone
       }
       // Leaves out every panel of ours, also one that is shown later. Its ordinary windows belong to the picture.
       let own = content.applications.filter { $0.processID == getpid() }
@@ -65,7 +73,7 @@ package final class SystemCamera: FilmCamera {
       configuration.sourceRect = part
     case .window(let id):
       guard let window = content.windows.first(where: { $0.windowID == id }) else {
-        throw CameraProblem.noWindow
+        throw ScreenProblem.windowGone
       }
       filter = SCContentFilter(desktopIndependentWindow: window)
       configuration.ignoreShadowsSingleWindow = true
@@ -84,6 +92,13 @@ package final class SystemCamera: FilmCamera {
     self.receiver = receiver
     awake = ProcessInfo.processInfo.beginActivity(
       options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Recording")
+    // Where nothing moves, the system may never send a frame. Then the recording starts with a picture.
+    if !writer.hasFrame,
+      let sample = try? await SCScreenshotManager.captureSampleBuffer(
+        contentFilter: filter, configuration: configuration)
+    {
+      writer.addFirst(FilmSample(sample))
+    }
   }
 
   private static func configuration(_ options: FilmOptions, size: CGSize) -> SCStreamConfiguration {
@@ -117,11 +132,6 @@ package final class SystemCamera: FilmCamera {
   }
 }
 
-private enum CameraProblem: Error {
-  case noDisplay
-  case noWindow
-}
-
 /// Hands on what the system delivers. All of it arrives on one queue.
 private final class Receiver: NSObject, SCStreamOutput, SCStreamDelegate {
   let queue = DispatchQueue(label: "io.github.umpty.nookshot.recording", qos: .userInitiated)
@@ -139,7 +149,7 @@ private final class Receiver: NSObject, SCStreamOutput, SCStreamDelegate {
     guard sample.isValid else { return }
     switch type {
     case .screen:
-      if sample.isCompleteFrame, let problem = writer.add(FilmSample(sample)) { ended(problem) }
+      if sample.hasPicture, let problem = writer.add(FilmSample(sample)) { ended(problem) }
     case .audio: writer.add(FilmSample(sample), of: .system)
     case .microphone: writer.add(FilmSample(sample), of: .microphone)
     @unknown default: break
@@ -152,12 +162,15 @@ private final class Receiver: NSObject, SCStreamOutput, SCStreamDelegate {
 }
 
 extension CMSampleBuffer {
-  /// Whether it holds a picture. While nothing moves on the screen, there are samples without one.
-  fileprivate var isCompleteFrame: Bool {
+  /// Whether it holds a picture. While nothing moves on the screen, there are samples without one. The first of a
+  /// stream has a status of its own, and is the only one of a display where nothing moves.
+  fileprivate var hasPicture: Bool {
     let attachments =
       CMSampleBufferGetSampleAttachmentsArray(self, createIfNecessary: false)
       as? [[SCStreamFrameInfo: Any]]
     let status = attachments?.first?[.status] as? Int
-    return status == SCFrameStatus.complete.rawValue && imageBuffer != nil
+    let isNew =
+      status == SCFrameStatus.complete.rawValue || status == SCFrameStatus.started.rawValue
+    return isNew && imageBuffer != nil
   }
 }

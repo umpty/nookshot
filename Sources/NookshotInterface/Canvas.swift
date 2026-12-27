@@ -22,6 +22,7 @@ package final class Canvas: NSView {
   package enum Command {
     case copy
     case save
+    case delete
   }
 
   private let pictureView = PictureView()
@@ -427,6 +428,10 @@ package final class Canvas: NSView {
     let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
     let isShifted = flags.contains(.shift)
     if let entry, entry.wants(key) { return false }
+    if event.keyCode == 51 || event.keyCode == 117, flags == .command, entry == nil {
+      perform(.delete)
+      return true
+    }
     switch (key, isShifted) {
     case ("c", false): perform(.copy)
     case ("s", false): perform(.save)

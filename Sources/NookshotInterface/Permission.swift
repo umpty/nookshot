@@ -1,4 +1,5 @@
 package import AppKit
+package import NookshotCore
 package import Observation
 package import SwiftUI
 
@@ -8,6 +9,9 @@ package import SwiftUI
 package final class PermissionModel {
   package enum State: Sendable {
     case missing
+    /// The system does not ask a second time.
+    case refused
+    /// The permission belongs to another build.
     case outdated
     case asked
     case allowed
@@ -17,23 +21,51 @@ package final class PermissionModel {
   @ObservationIgnored private let screen: any ScreenSource
   @ObservationIgnored package var reopen: () -> Void = {}
 
-  package init(screen: any ScreenSource, hadPermission: Bool) {
+  @ObservationIgnored private let store: PreferencesStore
+
+  package init(screen: any ScreenSource, store: PreferencesStore) {
     self.screen = screen
-    state = screen.isAllowed ? .allowed : hadPermission ? .outdated : .missing
+    self.store = store
+    state = .missing
+    look()
+  }
+
+  /// Finds out where the permission stands now.
+  package func look() {
+    if screen.isAllowed {
+      state = .allowed
+    } else if let build = store.permittedBuild {
+      state = build == screen.build ? .refused : .outdated
+    } else if store.hadPermission {
+      state = .outdated
+    } else if state != .asked {
+      state = store.wasAsked ? .refused : .missing
+    }
   }
 
   package func proceed() async {
     switch state {
     case .outdated:
       await screen.forgetAccess()
-      fallthrough
-    case .missing:
+      store.permittedBuild = nil
+      store.hadPermission = false
+      ask()
+    case .missing: ask()
+    case .refused:
       state = .asked
-      screen.askForAccess()
+      screen.openAccessSettings()
     case .asked, .allowed:
       reopen()
     }
   }
+
+  private func ask() {
+    state = .asked
+    store.wasAsked = true
+    screen.askForAccess()
+  }
+
+  package func openSettings() { screen.openAccessSettings() }
 
   package func refresh() {
     if screen.isAllowed { state = .allowed }
@@ -41,7 +73,7 @@ package final class PermissionModel {
 
   package var title: String {
     switch state {
-    case .missing, .asked: "Screen Recording is off"
+    case .missing, .refused, .asked: "Screen Recording is off"
     case .outdated: "Screen Recording belongs to an earlier version"
     case .allowed: "Screen Recording is on"
     }
@@ -50,6 +82,7 @@ package final class PermissionModel {
   package var button: String {
     switch state {
     case .missing, .outdated: "Allow"
+    case .refused: "Open Settings"
     case .asked, .allowed: "Reopen"
     }
   }
@@ -74,6 +107,9 @@ package struct PermissionView: View {
       Text(model.title).font(.headline).multilineTextAlignment(.center)
       Button(model.button) { Task { await model.proceed() } }
         .controlSize(.large).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+      if model.state == .asked {
+        Button("Open Settings") { model.openSettings() }.buttonStyle(.link)
+      }
     }
     .padding(Theme.Space.wide)
     .frame(width: Theme.Size.permissionWidth)

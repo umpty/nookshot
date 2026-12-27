@@ -28,6 +28,8 @@ enum Theme {
     static let focus: CGFloat = 2
     static let editor = CGSize(width: 920, height: 460)
     static let film = CGSize(width: 640, height: 400)
+    static let library = CGSize(width: 784, height: 560)
+    static let libraryLeast = CGSize(width: 400, height: 300)
     static let strip: CGFloat = 48
     static let grip: CGFloat = 12
     static let filmBar: CGFloat = 112

@@ -32,7 +32,7 @@ private struct Order: @unchecked Sendable {
     configuration.ignoreShadows = !shadow
     let output = try await SCScreenshotManager.captureScreenshot(
       contentFilter: filter, configuration: configuration)
-    guard let image = output.sdrImage else { throw Problem.noPicture }
+    guard let image = output.sdrImage else { throw ScreenProblem.failed("macOS gave no picture") }
     return image
   }
 
@@ -49,12 +49,6 @@ private struct Order: @unchecked Sendable {
   }
 }
 
-private enum Problem: Error {
-  case noDisplay
-  case noWindow
-  case noPicture
-}
-
 /// Takes its pictures from the real screen.
 @MainActor
 package final class SystemScreen: ScreenSource {
@@ -65,7 +59,37 @@ package final class SystemScreen: ScreenSource {
 
   package init() {}
 
-  package var isAllowed: Bool { CGPreflightScreenCaptureAccess() }
+  /// The system keeps its first answer for as long as the program runs, so a later refusal is remembered here.
+  private var isRefused = false
+
+  package var isAllowed: Bool { !isRefused && CGPreflightScreenCaptureAccess() }
+
+  package let build: String = {
+    var code: SecCode?
+    var staticCode: SecStaticCode?
+    var information: CFDictionary?
+    // SAFETY: the pointers are only used during each call.
+    guard unsafe SecCodeCopySelf([], &code) == errSecSuccess, let code,
+      unsafe SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+      unsafe SecCodeCopySigningInformation(staticCode, [], &information) == errSecSuccess,
+      let hash = (information as? [CFString: Any])?[kSecCodeInfoUnique] as? Data
+    else { return "" }
+    return hash.map { String($0 >> 4, radix: 16) + String($0 & 15, radix: 16) }.joined()
+  }()
+
+  package func openAccessSettings() {
+    let page = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+    if let page = URL(string: page) { NSWorkspace.shared.open(page) }
+  }
+
+  /// Notes when the user took the permission away.
+  private func watched<Value>(_ work: () async throws -> Value) async throws -> Value {
+    do { return try await work() } catch {
+      let problem = ScreenProblem(system: error)
+      if problem == .notAllowed { isRefused = true }
+      throw problem
+    }
+  }
   package var pointer: CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
   package var displays: [Display] {
@@ -101,7 +125,7 @@ package final class SystemScreen: ScreenSource {
 
   private func currentContent() async throws -> SCShareableContent {
     if content == nil { ownWindowsChanged() }
-    guard let content else { throw Problem.noPicture }
+    guard let content else { throw ScreenProblem.failed("macOS gave no picture") }
     do {
       return try await content.value.snapshot
     } catch {
@@ -111,6 +135,10 @@ package final class SystemScreen: ScreenSource {
   }
 
   package func pictures(of displays: [CGDirectDisplayID]) async throws -> [DisplayPicture] {
+    try await watched { try await take(displays) }
+  }
+
+  private func take(_ displays: [CGDirectDisplayID]) async throws -> [DisplayPicture] {
     let own = NSApplication.ownPanels
     var content = try await currentContent()
     // A panel that was shown a moment ago can be missing in the list, and would then be in the picture.
@@ -121,7 +149,7 @@ package final class SystemScreen: ScreenSource {
     let known = self.displays.filter { displays.contains($0.id) }
     let orders = try known.map { display -> (Display, Order) in
       guard let source = content.displays.first(where: { $0.displayID == display.id }) else {
-        throw Problem.noDisplay
+        throw ScreenProblem.displayGone
       }
       let floating = content.windows.filter {
         $0.owningApplication?.processID == getpid() && $0.windowLayer != 0
@@ -145,9 +173,13 @@ package final class SystemScreen: ScreenSource {
   }
 
   package func picture(of window: WindowInfo, shadow: Bool) async throws -> Bitmap {
+    try await watched { try await take(window, shadow: shadow) }
+  }
+
+  private func take(_ window: WindowInfo, shadow: Bool) async throws -> Bitmap {
     let content = try await Content.now().snapshot
     guard let source = content.windows.first(where: { $0.windowID == window.id }) else {
-      throw Problem.noWindow
+      throw ScreenProblem.windowGone
     }
     let filter = SCContentFilter(desktopIndependentWindow: source)
     let scale = CGFloat(filter.pointPixelScale)
@@ -164,6 +196,14 @@ package final class SystemScreen: ScreenSource {
   @concurrent
   private static func trim(_ picture: Bitmap) async throws -> Bitmap {
     try picture.trimmed()
+  }
+}
+
+extension ScreenProblem {
+  /// Reads what the system says.
+  init(system error: any Error) {
+    self =
+      (error as? SCStreamError)?.code == .userDeclined ? .notAllowed : ScreenProblem(error)
   }
 }
 

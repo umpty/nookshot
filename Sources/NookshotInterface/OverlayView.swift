@@ -14,7 +14,7 @@ package final class OverlayView: NSView {
   private let sizeBackground = CALayer()
   private var filmBar: FilmBar?
   var input: (TargetSelector.Input) -> Void = { _ in }
-  var choose: (FilmChoice) -> Void = { _ in }
+  var choose: (FilmSwitch) -> Void = { _ in }
 
   package init(display: Display, picture: Bitmap) {
     self.display = display
@@ -217,7 +217,7 @@ package final class OverlayView: NSView {
     case 125: input(.nudge(CGVector(dx: 0, dy: step)))
     case 126: input(.nudge(CGVector(dx: 0, dy: -step)))
     default:
-      if let choice = FilmChoice(key: event.charactersIgnoringModifiers ?? ""), !event.isARepeat {
+      if let choice = FilmSwitch(key: event.charactersIgnoringModifiers ?? ""), !event.isARepeat {
         choose(choice)
       }
     }

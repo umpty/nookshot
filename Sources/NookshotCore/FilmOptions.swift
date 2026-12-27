@@ -93,6 +93,19 @@ package struct FilmRange: Sendable, Equatable {
   }
 }
 
+/// What becomes of one finished recording.
+package struct FilmChoice: Sendable, Equatable {
+  package var range: FilmRange
+  package var format: FilmFormat
+  package var gifWidth: Int
+
+  package init(range: FilmRange, format: FilmFormat, gifWidth: Int) {
+    self.range = range
+    self.format = format
+    self.gifWidth = gifWidth
+  }
+}
+
 extension Double {
   /// These seconds with their tenths.
   package var preciseClock: String {

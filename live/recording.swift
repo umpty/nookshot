@@ -49,11 +49,13 @@ struct Recorded {
 
   static func folders() -> Set<String> {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: historyFolder.path)) ?? []
-    return Set(
-      names.filter {
-        FileManager.default.fileExists(
-          atPath: historyFolder.appending(path: "\($0)/recording.mov").path)
-      })
+    return Set(names.filter { file(in: $0) != nil })
+  }
+
+  /// The file grows as one kind, and is another when it is complete.
+  static func file(in name: String) -> URL? {
+    ["recording.mp4", "recording.mov"].map { historyFolder.appending(path: "\(name)/\($0)") }
+      .first { FileManager.default.fileExists(atPath: $0.path) }
   }
 
   init?(_ file: URL) {
@@ -128,9 +130,7 @@ func overlayForRecording() {
 }
 
 func newest(besides known: Set<String>) -> Recorded? {
-  Recorded.folders().subtracting(known).first.flatMap {
-    Recorded(historyFolder.appending(path: "\($0)/recording.mov"))
-  }
+  Recorded.folders().subtracting(known).first.flatMap(Recorded.file).flatMap(Recorded.init)
 }
 
 func hoverCard() {
@@ -184,6 +184,9 @@ func recording() {
   }
   areaRecording()
   soundRecording()
+  onMain { runner.rest() }
+  stillRecording()
+  onMain { runner.run() }
   screenRecording()
   windowRecording()
   trimming()
@@ -191,6 +194,8 @@ func recording() {
   fullDisk()
   onMain { runner.run() }
   cutOff()
+  takenOver()
+  manyCaptures()
   onMain { runner.removeFromSuperview() }
 }
 
@@ -302,6 +307,10 @@ func soundRecording() {
   _ = reference(nil, named: "record-click")
   mouse(.leftMouseUp, CGPoint(x: 500, y: 400))
   speech?.waitUntilExit()
+  let title = statusItem().map { labels($0) } ?? []
+  check(
+    "the menu bar shows that the microphone is on",
+    title.contains { $0.contains("microphone is on") }, "\(title)")
   wait(1)
   press(recordKeys.code, recordKeys.flags)
   _ = waitFor { !cards().isEmpty }
@@ -316,10 +325,92 @@ func soundRecording() {
   _ = waitFor(20) { cards().isEmpty }
   let result = copiedFile().flatMap(Recorded.init)
   check("the copy has both in one", result?.loudness.count == 1, result?.summary ?? "none")
+}
+
+/// Where nothing moves there may be one frame only.
+func stillRecording() {
+  let known = Recorded.folders()
+  let still = CGRect(x: 40, y: 200, width: 200, height: 160)
   overlayForRecording()
-  for code in [kVK_ANSI_S, kVK_ANSI_M, kVK_ANSI_C] { press(code) }
-  press(kVK_Escape)
-  _ = waitFor { overlays().isEmpty }
+  drag(from: still.origin, to: CGPoint(x: still.maxX, y: still.maxY))
+  mouse(.mouseMoved, CGPoint(x: 900, y: 500))
+  wait(4)
+  let title = statusItem().map { labels($0) } ?? []
+  check("the microphone is off again", !title.contains { $0.contains("microphone") }, "\(title)")
+  press(recordKeys.code, recordKeys.flags)
+  check("an area where nothing moves is recorded", waitFor { !cards().isEmpty } != nil)
+  let film = newest(besides: known)
+  check("for as long as it took", (film?.duration ?? 0) > 3, film?.summary ?? "none")
+  closeCards()
+}
+
+func footprint() -> Double {
+  let pipe = Pipe()
+  let tool = Process()
+  tool.executableURL = URL(filePath: "/bin/bash")
+  tool.arguments = [
+    "-c", "footprint $(pgrep -x nookshot) 2> /dev/null | grep -m 1 -o 'Footprint: [0-9]* [KMG]B'",
+  ]
+  tool.standardOutput = pipe
+  try? tool.run()
+  tool.waitUntilExit()
+  let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+  let parts = text.split(separator: " ")
+  guard parts.count == 3, let value = Double(parts[1]) else { return .infinity }
+  return parts[2].hasPrefix("G") ? value * 1000 : parts[2].hasPrefix("K") ? value / 1000 : value
+}
+
+/// Many captures in a row must not add up.
+func manyCaptures() {
+  func take(_ count: Int) {
+    for _ in 0..<count {
+      press(kVK_ANSI_3, otherKeys)
+      _ = waitFor { !cards().isEmpty }
+      closeCards()
+    }
+    wait(2)
+  }
+  take(5)
+  let before = footprint()
+  take(40)
+  let after = footprint()
+  check("40 captures leave no memory behind", after < before + 15, "\(before) MB, then \(after) MB")
+}
+
+/// The history is off, and another copy opens in the middle of a recording, as after an update.
+func takenOver() {
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    defaults write \(identifier) historyLimit -int 0
+    open /Applications/Nookshot.app; sleep 4
+    """)
+  press(kVK_ANSI_3, otherKeys)
+  _ = waitFor { !cards().isEmpty }
+  press(recordScreenKeys.code, recordScreenKeys.flags)
+  wait(5)
+  run("open -n /Applications/Nookshot.app")
+  wait(8)
+  _ = reference(nil, named: "taken-over")
+  check("a second copy brings back the picture and the recording", cards().count == 2)
+  let film = newest(besides: [])
+  check("the recording is whole", (film?.duration ?? 0) > 3.5, film?.summary ?? "none")
+  run("pkill -9 -x nookshot; sleep 1; open /Applications/Nookshot.app; sleep 5")
+  check("both survive a crash", cards().count == 2)
+  closeCards()
+  wait(2)
+  let left = (try? FileManager.default.contentsOfDirectory(atPath: historyFolder.path)) ?? []
+  check(
+    "nothing stays after they are closed", left.filter { !$0.hasPrefix(".") }.isEmpty, "\(left)")
+  let cache = URL.cachesDirectory.appending(path: "\(identifier)/Files").path
+  let files = (try? FileManager.default.subpathsOfDirectory(atPath: cache)) ?? []
+  print("     files that were taken before: \(files.filter { $0.contains(".") }.count)")
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    defaults delete \(identifier) historyLimit
+    open /Applications/Nookshot.app; sleep 4
+    """)
 }
 
 func screenRecording() {
@@ -424,10 +515,6 @@ func trimming() {
   }
   check(
     "the program in use has the keyboard again", waitFor(3) { onMain { NSApp.isActive } } != nil)
-  overlayForRecording()
-  press(kVK_ANSI_G)
-  press(kVK_Escape)
-  _ = waitFor { overlays().isEmpty }
 }
 
 func run(_ command: String) {

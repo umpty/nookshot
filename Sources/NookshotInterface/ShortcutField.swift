@@ -15,6 +15,7 @@ package final class ShortcutRecorder: NSButton {
   package var refused: (Shortcut, ShortcutProblem) -> Void = { _, _ in }
   private var listening: HotKeyRegistration?
   private var isRecording = false
+  private var clicks: Any?
 
   package init(name: String) {
     super.init(frame: .zero)
@@ -44,6 +45,13 @@ package final class ShortcutRecorder: NSButton {
     isRecording = true
     recording(true)
     refresh()
+    // A click on anything that takes no keys would leave this field waiting.
+    clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
+      [weak self] event in
+      MainActor.assumeIsolated { self?.endForClick(event) }
+      return event
+    }
+    watchWindow()
   }
 
   private func end() {
@@ -51,8 +59,34 @@ package final class ShortcutRecorder: NSButton {
     isRecording = false
     listening?.release()
     listening = nil
+    clicks.map(NSEvent.removeMonitor)
+    clicks = nil
+    NotificationCenter.default.removeObserver(self)
     recording(false)
     refresh()
+  }
+
+  package func endForClick(_ event: NSEvent) {
+    let isInside =
+      event.windowNumber == host?.windowNumber
+      && bounds.contains(convert(event.locationInWindow, from: nil))
+    if !isInside { end() }
+  }
+
+  /// Without the keyboard this field must not hold the keys of all programs.
+  private func watchWindow() {
+    guard let host else { return }
+    for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(windowLeft), name: name, object: host)
+    }
+  }
+
+  @objc private func windowLeft() { end() }
+
+  package override func viewWillMove(toWindow newWindow: NSWindow?) {
+    super.viewWillMove(toWindow: newWindow)
+    if newWindow == nil { end() }
   }
 
   package override func resignFirstResponder() -> Bool {

@@ -101,10 +101,28 @@ func oneHiddenAreaDoesNotColorTheNext(_ thickness: Thickness) throws {
   #expect(Set(results).count == 1)
 }
 
+/// Secrets that lie only in the outermost pixels, of which the area covers a part.
 @Test func fractionsOfAPixelAreHiddenWhole() throws {
-  let ragged = CGRect(x: 60.4, y: 40.6, width: 199.3, height: 46.9)
-  let drawing = Drawing(marks: [Mark(shape: .pixelate(ragged, seed: 7), style: red)])
-  #expect(Set(try secrets.map { try bytes(page($0).drawn(drawing)) }).count == 1)
+  let ragged = CGRect(x: 60.6, y: 40.6, width: 198.8, height: 46.8)
+  let edge = [
+    CGRect(x: 60, y: 40, width: 200, height: 1), CGRect(x: 60, y: 87, width: 200, height: 1),
+    CGRect(x: 60, y: 40, width: 1, height: 48), CGRect(x: 259, y: 40, width: 1, height: 48),
+  ]
+  let pages = try [0.0, 0.5].map { gray in
+    try bitmap(width: 320, height: 128) { context in
+      context.setFillColor(gray: 1, alpha: 1)
+      context.fill(CGRect(x: 0, y: 0, width: 320, height: 128))
+      context.setFillColor(gray: gray, alpha: 1)
+      for line in edge {
+        context.fill(
+          CGRect(x: line.minX, y: 128 - line.maxY, width: line.width, height: line.height))
+      }
+    }
+  }
+  for shape in [Mark.Shape.blur(ragged, seed: 7), .pixelate(ragged, seed: 7), .cover(ragged)] {
+    let drawing = Drawing(marks: [Mark(shape: shape, style: red)])
+    #expect(Set(try pages.map { try bytes($0.drawn(drawing)) }).count == 1)
+  }
 }
 
 @Test func hiddenAreaFitsItsSurroundings() throws {

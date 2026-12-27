@@ -166,7 +166,18 @@ package struct SettingsView: View {
           Text(limit == 0 ? "Off" : "\(limit) captures").tag(limit)
         }
       }
+      if model.preferences.historyLimit > 0 {
+        Picker("History size", selection: model.binding(\.historySize)) {
+          ForEach(historySizes, id: \.self) { size in
+            Text(size == 0 ? "No limit" : "\(size) GB").tag(size)
+          }
+        }
+      }
     }
+  }
+
+  private var historySizes: [Int] {
+    Set(Preferences.historySizes + [model.preferences.historySize]).subtracting([0]).sorted() + [0]
   }
 
   private var historyLimits: [Int] {

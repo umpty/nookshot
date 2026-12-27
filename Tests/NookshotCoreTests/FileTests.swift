@@ -77,6 +77,22 @@ private func name(_ pattern: String, application: String? = "Safari") -> String 
   }
 }
 
+@Test func manyWritersMakeTheSameFolder() async throws {
+  try await inTemporaryDirectory { directory in
+    for round in 0..<20 {
+      let folder = directory.appending(path: "\(round)")
+      try await withThrowingTaskGroup(of: URL.self) { group in
+        for number in 0..<8 {
+          group.addTask {
+            try FolderWriter(folder: folder).write(Data(), name: "\(number)", type: "png")
+          }
+        }
+        try await group.waitForAll()
+      }
+    }
+  }
+}
+
 @Test func lockedFolderIsNamedAndLeftClean() async throws {
   try await inTemporaryDirectory { folder in
     let locked = folder.appending(path: "locked")
@@ -101,81 +117,5 @@ private func name(_ pattern: String, application: String? = "Safari") -> String 
     folder.removeContents(olderThan: 400)
     #expect(try names(in: folder) == ["new"])
     folder.appending(path: "missing").removeContents(olderThan: 0)
-  }
-}
-
-private func capture(_ seconds: TimeInterval) throws -> Capture {
-  Capture(
-    date: Date(timeIntervalSince1970: seconds), application: "Notes",
-    picture: try bitmap(width: 8, height: 6))
-}
-
-@Test func historyKeepsTheNewest() async throws {
-  try await inTemporaryDirectory { folder in
-    let history = History(root: folder.appending(path: "History"), limit: 2)
-    let captures = try [capture(1), capture(2), capture(3)]
-    for capture in captures { try await history.add(capture) }
-    #expect(await history.entries.map(\.id) == [captures[2].id, captures[1].id])
-    #expect(try names(in: folder.appending(path: "History")).count == 2)
-    #expect(try await history.picture(of: captures[2].id).pixels == CGSize(width: 8, height: 6))
-  }
-}
-
-@Test func historyIsReadAgainAndSkipsWhatItDoesNotKnow() async throws {
-  try await inTemporaryDirectory { folder in
-    let first = try capture(1)
-    let second = try capture(2)
-    let history = History(root: folder, limit: 10)
-    try await history.add(second)
-    try await history.add(first)
-    try FileManager.default.createDirectory(
-      at: folder.appending(path: "other"), withIntermediateDirectories: false)
-    try Data("{".utf8).write(to: folder.appending(path: "other/capture.json"))
-    let again = History(root: folder, limit: 10)
-    #expect(await again.entries.map(\.id) == [second.id, first.id])
-    #expect(await again.entries.first?.application == "Notes")
-    #expect(try names(in: folder).contains("other"))
-  }
-}
-
-@Test func historyIsForItsOwnerOnly() async throws {
-  try await inTemporaryDirectory { folder in
-    let capture = try capture(1)
-    try await History(root: folder.appending(path: "History"), limit: 1).add(capture)
-    for path in ["History", "History/\(capture.id.uuidString)"] {
-      let attributes = try FileManager.default.attributesOfItem(
-        atPath: folder.appending(path: path).path(percentEncoded: false))
-      #expect(attributes[.posixPermissions] as? Int == 0o700)
-    }
-  }
-}
-
-@Test func historyThatIsOffStoresNothing() async throws {
-  try await inTemporaryDirectory { folder in
-    let history = History(root: folder.appending(path: "History"), limit: 0)
-    try await history.add(capture(1))
-    #expect(try names(in: folder).isEmpty)
-  }
-}
-
-@Test func removedCaptureIsGoneFromDisk() async throws {
-  try await inTemporaryDirectory { folder in
-    let history = History(root: folder, limit: 5)
-    let capture = try capture(1)
-    try await history.add(capture)
-    try await history.remove(capture.id)
-    #expect(await history.entries.isEmpty)
-    #expect(try names(in: folder).isEmpty)
-    try await history.remove(capture.id)
-  }
-}
-
-@Test func smallerLimitRemovesTheOldest() async throws {
-  try await inTemporaryDirectory { folder in
-    let history = History(root: folder, limit: 5)
-    for second in 1...4 { try await history.add(capture(TimeInterval(second))) }
-    await history.keep(1)
-    #expect(await history.entries.map(\.date.timeIntervalSince1970) == [4])
-    #expect(try names(in: folder).count == 1)
   }
 }

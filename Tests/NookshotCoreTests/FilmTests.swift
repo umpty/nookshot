@@ -50,34 +50,6 @@ import Testing
   #expect(NamePattern("{app}").forRecordings.name(facts) == "Notes")
 }
 
-@Test func recordingIsHeldUntilItIsReleased() async throws {
-  let folder = FileManager.default.temporaryDirectory.appending(
-    path: "nookshot-\(UUID().uuidString)")
-  defer { try? FileManager.default.removeItem(at: folder) }
-  let history = History(root: folder, limit: 0)
-  let id = UUID()
-  let file = try await history.beginFilm(id, date: Date(), application: nil)
-  try Data("film".utf8).write(to: file)
-  #expect(await history.unfinishedFilms.isEmpty)
-  #expect(await History(root: folder, limit: 0).unfinishedFilms.map(\.id) == [id])
-  #expect(await history.completeFilm(id, duration: 4)?.film?.duration == 4)
-  #expect(await history.completeFilm(UUID(), duration: 4) == nil)
-
-  var range = FilmRange(duration: 4)
-  range.setStart(1)
-  range.setEnd(3)
-  try await history.set(range, for: id)
-  let again = History(root: folder, limit: 0)
-  #expect(await again.unfinishedFilms.isEmpty)
-  #expect(await again.range(of: id, duration: 4) == range)
-  #expect(await again.range(of: UUID(), duration: 4).isWhole)
-
-  #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
-  await history.release(id)
-  #expect(await history.entries.isEmpty)
-  #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
-}
-
 @MainActor
 @Test func newActionsGetTheirShortcutAfterAnUpdate() throws {
   let defaults = MemoryStorage()

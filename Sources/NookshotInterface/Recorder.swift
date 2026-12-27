@@ -17,6 +17,7 @@ package final class Recorder {
     let writer: FilmWriter
     let display: CGDirectDisplayID
     let file: URL
+    let hasMicrophone: Bool
   }
 
   private struct Target {
@@ -29,6 +30,7 @@ package final class Recorder {
     var outline: CGRect?
   }
 
+  private static let failure = "Recording did not start"
   private static let interval = Duration.milliseconds(250)
   /// The recording ends before the disk of the user is full.
   package static let leastSpace: Int64 = 500_000_000
@@ -45,13 +47,19 @@ package final class Recorder {
   private var watching: Task<Void, Never>?
   private var outline: NSPanel?
 
+  /// How it is recorded this time. The preferences only say how it starts.
+  private var film = FilmOptions()
+
+  /// Whether the microphone is on.
+  package var hasMicrophone: Bool { run?.hasMicrophone ?? false }
+
   /// Seconds since the recording began. Nothing when there is none.
   package private(set) var elapsed: Double?
 
   package var changed: () -> Void = {}
   package var needsPermission: () -> Void = {}
   /// Says why there is no recording.
-  package var tell: (String) -> Void = { _ in }
+  package var tell: (String, String) -> Void = { _, _ in }
   package var now: () -> Date = { Date() }
   package var frontApplication: () -> String? = {
     NSWorkspace.shared.frontmostApplication?.localizedName
@@ -79,7 +87,8 @@ package final class Recorder {
     if run != nil { return await stop() }
     guard !isBusy else { return }
     guard screen.isAllowed else { return needsPermission() }
-    store.hadPermission = true
+    store.permittedBuild = screen.build
+    film = store.current.film
     isBusy = true
     defer { isBusy = false }
     do {
@@ -88,15 +97,17 @@ package final class Recorder {
         action == .record
         ? try await choose(application) : displayUnderPointer.map { whole($0, application) }
       guard let target, let options = await optionsWithMicrophone() else { return }
-      guard await hasSpace() else { return tell("Disk full") }
+      guard hasSpace() else { return tell(Self.failure, "Disk full") }
       try await start(target, options)
     } catch {
-      screen.isAllowed ? tell("Recording did not start") : needsPermission()
+      let problem = ScreenProblem(error)
+      if problem == .notAllowed || !screen.isAllowed { return needsPermission() }
+      tell(Self.failure, problem.label)
     }
   }
 
-  private func hasSpace() async -> Bool {
-    camera.freeSpace(at: await history.root) >= Self.leastSpace
+  private func hasSpace() -> Bool {
+    camera.freeSpace(at: history.root) >= Self.leastSpace
   }
 
   // MARK: Target
@@ -109,7 +120,7 @@ package final class Recorder {
   private func whole(_ display: Display, _ application: String?) -> Target {
     Target(
       source: .display(display.id, part: CGRect(origin: .zero, size: display.frame.size)),
-      size: store.current.film.size(for: display.pixels(of: display.frame).size),
+      size: film.size(for: display.pixels(of: display.frame).size),
       display: display.id, application: application)
   }
 
@@ -117,8 +128,8 @@ package final class Recorder {
     let windows = screen.windows()
     let pictures = try await screen.pictures(of: screen.displays.map(\.id))
     let outcome = await overlay.choose(
-      .area, on: pictures, windows: windows, pointer: screen.pointer, film: store.current.film
-    ) { [store] film in store.update { $0.film = film } }
+      .area, on: pictures, windows: windows, pointer: screen.pointer, film: film
+    ) { [weak self] in self?.film = $0 }
     switch outcome {
     case .cancelled: return nil
     case .display(let id):
@@ -133,14 +144,14 @@ package final class Recorder {
       else { return nil }
       return Target(
         source: .window(window.id),
-        size: store.current.film.size(for: display.pixels(of: window.frame).size),
+        size: film.size(for: display.pixels(of: window.frame).size),
         display: display.id, application: window.application)
     }
   }
 
   private func part(_ area: Area, of display: Display, _ application: String?) -> Target {
     let pixels = display.pixels(of: area.frame)
-    let size = store.current.film.size(for: pixels.size)
+    let size = film.size(for: pixels.size)
     // A film has an even number of pixels. One that is left over is cut off, because scaling would blur everything.
     let isWhole = pixels.width - size.width < 2 && pixels.height - size.height < 2
     let shown = isWhole ? size : pixels.size
@@ -155,7 +166,7 @@ package final class Recorder {
 
   /// How to record, or nothing when it should not begin.
   private func optionsWithMicrophone() async -> FilmOptions? {
-    var options = store.current.film
+    var options = film
     guard options.hasMicrophone else { return options }
     var isAllowed = camera.isMicrophoneAllowed
     if isAllowed == nil { isAllowed = await camera.askForMicrophone() }
@@ -169,14 +180,17 @@ package final class Recorder {
 
   private func start(_ target: Target, _ options: FilmOptions) async throws {
     let id = UUID()
-    let file = try await history.beginFilm(id, date: now(), application: target.application)
+    let file = try await history.beginFilm(
+      id, date: now(), application: target.application, options: options)
     do {
       var sounds: [FilmWriter.Sound] = []
       if options.hasSystemSound { sounds.append(.system) }
       if options.hasMicrophone { sounds.append(.microphone) }
       let writer = try FilmWriter(to: file, size: target.size, options: options, sounds: sounds)
       show(outline: target.outline)
-      run = Run(id: id, writer: writer, display: target.display, file: file)
+      run = Run(
+        id: id, writer: writer, display: target.display, file: file,
+        hasMicrophone: options.hasMicrophone)
       let order = FilmOrder(source: target.source, size: target.size, options: options)
       try await camera.start(order, into: writer) { [weak self] problem in
         Task { @MainActor in await self?.end(id, problem) }
@@ -238,9 +252,11 @@ package final class Recorder {
     }
     guard problem != .noFrame else {
       try? await history.remove(id)
-      return tell("Nothing was recorded")
+      return tell("Nothing was recorded", "macOS sent no picture")
     }
-    if !(await handOn(id, on: run.display, saying: message)) { tell("Recording cannot be read") }
+    if !(await handOn(id, on: run.display, saying: message)) {
+      tell("Recording cannot be read", "It is still in the history")
+    }
   }
 
   /// Returns whether there is a film. What cannot be read stays where it is, because it may be read by something else.
@@ -250,7 +266,6 @@ package final class Recorder {
     guard let film = try? await Film(history.filmFile(of: id)),
       let entry = await history.completeFilm(id, duration: film.duration)
     else {
-      await history.release(id)
       return false
     }
     await films.receive(entry, film, on: display, saying: message)
@@ -261,7 +276,6 @@ package final class Recorder {
   package func recover() async {
     guard run == nil, let display = displayUnderPointer else { return }
     for entry in await history.unfinishedFilms {
-      await history.hold(entry.id)
       _ = await handOn(
         entry.id, on: display.id, saying: Films.Message("Recovered", isProblem: false))
     }

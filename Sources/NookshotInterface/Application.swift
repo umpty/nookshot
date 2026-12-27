@@ -27,7 +27,9 @@ package struct Surroundings {
   /// Asks what to do when the microphone may not be used.
   package var askAboutMicrophone: () async -> Recorder.MicrophoneChoice = { .cancel }
   /// Says something in a window of its own.
-  package var tell: (String) -> Void = { _ in }
+  package var tell: (String, String) -> Void = { _, _ in }
+  /// Asks whether a capture that cannot be read may be deleted.
+  package var askAboutDamage: () async -> Bool = { false }
 
   package init(
     screen: any ScreenSource, camera: any FilmCamera, hotKeys: any HotKeys,
@@ -55,6 +57,7 @@ package final class Application {
   private static let captureSound =
     "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif"
   private static let oldestDragFile: TimeInterval = 24 * 60 * 60
+  private static let sweepInterval = Duration.seconds(60 * 60)
 
   package let menu: MainMenu
   package let store: PreferencesStore
@@ -68,9 +71,11 @@ package final class Application {
   private let around: Surroundings
   private let shortcuts: Shortcuts
   private let capturer: Capturer
+  package let library: Library
   private let permission: PermissionModel
   private let permissionWindow: PermissionWindow
   private let dragFolder: URL
+  private let work = PendingWork()
 
   package init(_ around: Surroundings) {
     self.around = around
@@ -78,7 +83,7 @@ package final class Application {
     self.store = store
     shortcuts = Shortcuts(hotKeys: around.hotKeys, store: store)
     history = History(
-      root: around.support.appending(path: "History"), limit: store.current.historyLimit)
+      root: around.support.appending(path: "History"), limit: store.current.history, waits: true)
     overlay = Overlay(place: around.place)
     previews = Previews(
       hotKeys: around.hotKeys, preferences: { store.current }, place: around.place)
@@ -94,18 +99,19 @@ package final class Application {
       screen: around.screen, camera: around.camera, store: store, overlay: overlay,
       history: history, films: films, place: around.place)
     capturer = Capturer(screen: around.screen, store: store, overlay: overlay, captures: captures)
+    library = Library(history: history)
     menu = MainMenu(store: store, shortcuts: shortcuts)
     settings = SettingsWindow(
       model: SettingsModel(
         store: store, shortcuts: shortcuts, login: around.login, character: around.character))
-    permission = PermissionModel(screen: around.screen, hadPermission: store.hadPermission)
+    permission = PermissionModel(screen: around.screen, store: store)
     permission.reopen = around.reopen
     permissionWindow = PermissionWindow(model: permission)
     connect()
   }
 
-  /// Called every second with how long the recording is, and with nothing when it ends.
-  package var recordingChanged: (Double?) -> Void = { _ in }
+  /// Called every second with how long the recording is and whether the microphone is on, and with nothing when it ends.
+  package var recordingChanged: (Double?, Bool) -> Void = { _, _ in }
 
   private func showInDock() {
     around.setInDock(!captures.editors.isEmpty || !films.windows.isEmpty)
@@ -115,6 +121,10 @@ package final class Application {
     shortcuts.pressed = { [weak self] in self?.take($0) }
     menu.take = { [weak self] in self?.take($0) }
     menu.reopen = { [weak self] in self?.open($0) }
+    menu.delete = { [weak self] in self?.delete($0) }
+    menu.showAll = { [weak self] in self?.showAll() }
+    library.open = { [weak self] in self?.open($0) }
+    library.delete = { [weak self] in self?.delete($0) }
     menu.showSettings = { [weak self] in self?.showSettings($0) }
     capturer.needsPermission = { [weak self] in self?.showPermission() }
     capturer.playSound = { NSSound(contentsOfFile: Self.captureSound, byReference: true)?.play() }
@@ -125,9 +135,12 @@ package final class Application {
     recorder.needsPermission = { [weak self] in self?.showPermission() }
     recorder.askAboutMicrophone = around.askAboutMicrophone
     recorder.tell = around.tell
+    capturer.tell = around.tell
+    captures.askAboutDamage = around.askAboutDamage
+    films.askAboutDamage = around.askAboutDamage
     recorder.changed = { [weak self] in
       guard let self else { return }
-      recordingChanged(recorder.elapsed)
+      recordingChanged(recorder.elapsed, recorder.hasMicrophone)
     }
     previews.changed = { [weak screen = around.screen] in screen?.ownWindowsChanged() }
     store.changed = { [weak self] in self?.apply($0) }
@@ -136,20 +149,43 @@ package final class Application {
   package func start() async {
     shortcuts.start()
     if around.screen.isAllowed {
-      store.hadPermission = true
+      store.permittedBuild = around.screen.build
       around.screen.ownWindowsChanged()
     } else {
       showPermission()
     }
-    dragFolder.removeContents(olderThan: Self.oldestDragFile)
-    await history.keep(store.current.historyLimit)
+    sweep()
     await refreshRecent()
   }
 
-  /// Brings back what an earlier run of the application did not finish. No other copy may be running.
+  /// Removes files that nobody can still be reading, now and once in an hour.
+  private func sweep() {
+    dragFolder.removeContents(olderThan: Self.oldestDragFile)
+    Task { [weak self] in
+      try? await Task.sleep(for: Self.sweepInterval)
+      self?.sweep()
+    }
+  }
+
+  /// Brings back what an earlier run of the application did not finish, and what was still in a preview. No other copy
+  /// may be running, because it would still write to the same files.
   package func recover() async {
+    await history.begin()
     await recorder.recover()
+    let display = displayUnderPointer
+    for entry in await history.entries.reversed()
+    where entry.isOpen && !entry.isUnfinished && !entry.isDamaged {
+      entry.film == nil
+        ? await captures.restore(entry, on: display) : await films.restore(entry, on: display)
+    }
+    await history.keep(store.current.history)
     await refreshRecent()
+  }
+
+  private var displayUnderPointer: CGDirectDisplayID {
+    let pointer = around.screen.pointer
+    let displays = around.screen.displays
+    return (displays.first { $0.frame.contains(pointer) } ?? displays.first)?.id ?? 0
   }
 
   package func stopRecording() { Task { await recorder.stop() } }
@@ -161,6 +197,8 @@ package final class Application {
 
   package func displaysChanged() {
     around.screen.ownWindowsChanged()
+    // The frozen pictures no longer fit what is on the desk.
+    if overlay.isOpen { overlay.handle(.cancel) }
     previews.arrange()
   }
 
@@ -169,7 +207,8 @@ package final class Application {
   /// Whether no window but `closing` holds the keyboard.
   package func isLast(_ closing: NSWindow) -> Bool {
     let windows =
-      [settings.window, permissionWindow.window] + captures.editors.values.map(\.window)
+      [settings.window, permissionWindow.window, library.window]
+      + captures.editors.values.map(\.window)
       + films.windows.values.map(\.window)
     return windows.allSatisfy { $0 === closing || !$0.isVisible }
   }
@@ -180,15 +219,14 @@ package final class Application {
   /// Returns when everything is on disk.
   package func settle() async {
     await recorder.stop()
+    if overlay.isOpen { overlay.handle(.cancel) }
+    await work.settle()
     await films.settle()
     await captures.settle()
   }
 
   private func open(_ entry: History.Entry) {
-    let pointer = around.screen.pointer
-    let displays = around.screen.displays
-    let display = displays.first { $0.frame.contains(pointer) } ?? displays.first
-    let place = display?.id ?? 0
+    let place = displayUnderPointer
     Task {
       entry.film == nil
         ? await captures.open(entry, on: place) : await films.open(entry, on: place)
@@ -201,16 +239,35 @@ package final class Application {
     around.present(settings.window)
   }
 
+  /// Removes a capture for good.
+  private func delete(_ entry: History.Entry) {
+    entry.film == nil ? captures.delete(entry.id) : films.delete(entry.id)
+  }
+
   private func showPermission() {
+    permission.look()
     permissionWindow.window.centerWhenHidden()
     around.present(permissionWindow.window)
   }
 
   private func take(_ action: Action) {
-    Task { action.isRecording ? await recorder.toggle(action) : await capturer.take(action) }
+    // Stopping has to be possible while the start is still going on.
+    if recorder.isRecording, action.isRecording { return stopRecording() }
+    work.start { [recorder, capturer] in
+      action.isRecording ? await recorder.toggle(action) : await capturer.take(action)
+    }
   }
 
-  private func refreshRecent() async { menu.setRecent(await history.entries) }
+  private func refreshRecent() async {
+    let entries = await history.entries
+    menu.setRecent(entries)
+    library.show(entries)
+  }
+
+  private func showAll() {
+    library.window.centerWhenHidden()
+    around.present(library.window)
+  }
 
   private var applied: Preferences?
 
@@ -222,9 +279,9 @@ package final class Application {
     {
       previews.arrange()
     }
-    guard applied?.historyLimit != preferences.historyLimit else { return }
+    guard applied?.history != preferences.history else { return }
     Task {
-      await history.keep(preferences.historyLimit)
+      await history.keep(preferences.history)
       await refreshRecent()
     }
   }
