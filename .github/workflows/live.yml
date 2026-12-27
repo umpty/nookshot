@@ -3,6 +3,11 @@ name: live
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      minutes:
+        description: Only the long run, for this many minutes
+        type: number
+        default: 0
 
 permissions:
   contents: read
@@ -14,7 +19,7 @@ concurrency:
 jobs:
   package:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 75
     outputs:
       image: ${{ steps.image.outputs.artifact-id }}
     steps:
@@ -30,6 +35,8 @@ jobs:
           path: dist/*.dmg
           if-no-files-found: error
       - run: live/run.sh dist/*.dmg "$RUNNER_TEMP/live"
+        env:
+          LONG: ${{ inputs.minutes || 0 }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -37,13 +44,13 @@ jobs:
           path: ${{ runner.temp }}/live
   live:
     needs: package
-    if: ${{ !cancelled() && needs.package.outputs.image != '' }}
+    if: ${{ !cancelled() && !inputs.minutes && needs.package.outputs.image != '' }}
     strategy:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

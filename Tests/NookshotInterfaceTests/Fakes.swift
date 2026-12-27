@@ -246,6 +246,9 @@ final class Bench {
     var present: (NSWindow) -> Void = { _ in }
   }
 
+  /// Lets go of the windows that would be on the screen, as the system does when they are closed.
+  func forgetWindows() { presented = [] }
+
   func tearDown() {
     try? FileManager.default.removeItem(at: folder)
   }

@@ -2,7 +2,7 @@
 
 ## Context
 
-Nookshot is a menu bar application. It talks to:
+nookshot is a menu bar application. It talks to:
 
 - the window server, through ScreenCaptureKit for pictures, recordings and sound, and the window list for positions;
 - the keyboard, through Carbon hot keys, which need no permission;
@@ -66,7 +66,7 @@ Nothing is removed at a start before every other copy of the application has end
 
 | Asset | Entry point | Trust boundary | Threat | Defence |
 |---|---|---|---|---|
-| What is on the screen | The permission to record it | The system gives it to one signature | Another program poses as Nookshot | See Signature in [brief.md](brief.md#signature) |
+| What is on the screen | The permission to record it | The system gives it to one signature | Another program poses as nookshot | See Signature in [brief.md](brief.md#signature) |
 | What is heard | The microphone | The system asks | Recording without being noticed | Off until it is switched on, and asked for only then. While it is on, macOS shows its own sign, and the menu bar the time |
 | What is on the screen | History and cache | Other users of the machine | Reading old captures | Folders for the owner only, a limit, an off switch, delete removes both |
 | What was hidden | A file or a copy that is passed on | The person who gets it | Reading it back from a blur, a layer, the metadata or an earlier file | Nothing below a hidden area is read, one flat picture, see [brief.md](brief.md#hiding-something-for-good) |

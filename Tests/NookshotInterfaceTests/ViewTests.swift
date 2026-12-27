@@ -593,7 +593,7 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       #expect(reopened == [entry])
       try choose(menu.menu.item(withTitle: "Settings…"))
       #expect(pages == [.general])
-      #expect(menu.menu.item(withTitle: "Quit Nookshot")?.keyEquivalent == "q")
+      #expect(menu.menu.item(withTitle: "Quit nookshot")?.keyEquivalent == "q")
     }
   }
 

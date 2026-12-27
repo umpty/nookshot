@@ -195,7 +195,6 @@ func recording() {
   onMain { runner.run() }
   cutOff()
   takenOver()
-  manyCaptures()
   onMain { runner.removeFromSuperview() }
 }
 
@@ -360,21 +359,184 @@ func footprint() -> Double {
   return parts[2].hasPrefix("G") ? value * 1000 : parts[2].hasPrefix("K") ? value / 1000 : value
 }
 
-/// Many captures in a row must not add up.
-func manyCaptures() {
-  func take(_ count: Int) {
-    for _ in 0..<count {
-      press(kVK_ANSI_3, otherKeys)
-      _ = waitFor { !cards().isEmpty }
-      closeCards()
-    }
-    wait(2)
+func openFiles() -> Int {
+  let pipe = Pipe()
+  let tool = Process()
+  tool.executableURL = URL(filePath: "/bin/bash")
+  tool.arguments = ["-c", "lsof -p $(pgrep -x nookshot) 2> /dev/null | wc -l"]
+  tool.standardOutput = pipe
+  try? tool.run()
+  tool.waitUntilExit()
+  let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+  return Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? .max
+}
+
+/// Puts 500 captures into the history, which is more than most people ever have.
+func fillHistory() {
+  run("pkill -x nookshot; sleep 2; defaults write \(identifier) historyLimit -int 1000")
+  _ = reference(nil, named: "history-picture")
+  let picture = try? Data(contentsOf: pictures.appending(path: "history-picture.png"))
+  for index in 0..<500 {
+    let id = UUID().uuidString
+    let folder = historyFolder.appending(path: id)
+    let date = Date(timeIntervalSinceNow: -Double(index + 1) * 3600).timeIntervalSinceReferenceDate
+    let record =
+      "{\"version\":1,\"entry\":{\"id\":\"\(id)\",\"date\":\(date),\"application\":\"Notes\",\"isOpen\":false}}"
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try? picture?.write(to: folder.appending(path: "picture.png"))
+    try? Data(record.utf8).write(to: folder.appending(path: "capture.json"))
   }
-  take(5)
-  let before = footprint()
-  take(40)
-  let after = footprint()
-  check("40 captures leave no memory behind", after < before + 15, "\(before) MB, then \(after) MB")
+  run("open /Applications/nookshot.app; sleep 5")
+}
+
+/// Opens the window with all captures through the menu, and closes it. Says whether it was there.
+func showLibrary() -> Bool {
+  guard let item = statusItem() else { return false }
+  // The press only returns when the menu is closed again.
+  let place = frame(item).map(center) ?? .zero
+  mouse(.mouseMoved, place)
+  mouse(.leftMouseDown, place)
+  wait(0.15)
+  mouse(.leftMouseUp, place)
+  wait(0.7)
+  guard let recent = elements(item).first(where: { labels($0).contains("Recent") }) else {
+    press(kVK_Escape)
+    return false
+  }
+  hover(recent)
+  wait(0.7)
+  guard let all = elements(recent).first(where: { labels($0).contains("All Captures…") }) else {
+    press(kVK_Escape)
+    press(kVK_Escape)
+    return false
+  }
+  click(all)
+  let isThere = waitFor(5) { !filmWindows().isEmpty } != nil
+  wait(1)
+  for _ in 0..<4 { press(kVK_PageDown) }
+  wait(0.5)
+  if isThere { _ = reference(nil, named: "captures") }
+  press(kVK_ANSI_W, .maskCommand)
+  return isThere && waitFor(5) { filmWindows().isEmpty } != nil
+}
+
+/// One round of what people do all day: captures that stack and go, the editor, a recording with its window, all
+/// captures. Says what did not open or close.
+func useEverything() -> [String] {
+  var missing: [String] = []
+  for _ in 0..<6 {
+    press(kVK_ANSI_3, otherKeys)
+    wait(0.6)
+  }
+  if cards().count < 2 { missing.append("previews") }
+  closeCards()
+  press(kVK_ANSI_3, otherKeys)
+  _ = waitFor { !cards().isEmpty }
+  hoverCard()
+  press(kVK_Return, .maskCommand)
+  if waitFor(5, { !filmWindows().isEmpty }) == nil { missing.append("editor") }
+  wait(0.5)
+  type(kVK_Escape)
+  type(kVK_Escape)
+  if waitFor(5, { filmWindows().isEmpty }) == nil { missing.append("end of the editor") }
+  wait(0.5)
+  closeCards()
+  press(recordScreenKeys.code, recordScreenKeys.flags)
+  wait(3)
+  press(recordScreenKeys.code, recordScreenKeys.flags)
+  _ = waitFor(10) { !cards().isEmpty }
+  hoverCard()
+  press(kVK_Return, .maskCommand)
+  if waitFor(5, { !filmWindows().isEmpty }) == nil { missing.append("window of the recording") }
+  wait(1)
+  type(kVK_Escape)
+  if waitFor(5, { filmWindows().isEmpty }) == nil { missing.append("end of the recording") }
+  wait(0.5)
+  closeCards()
+  if !showLibrary() { missing.append("all captures") }
+  if !cards().isEmpty { missing.append("end of the previews") }
+  return missing
+}
+
+/// The same things again and again must not add up, and between them there is nothing to do. `minutes` is the least time.
+func endurance(minutes: Double) {
+  fillHistory()
+  let begin = Date()
+  var used: [(memory: Double, files: Int)] = []
+  var missing: Set<String> = []
+  var idle: [Double] = []
+  repeat {
+    missing.formUnion(useEverything())
+    wait(3)
+    let before = processorTime()
+    wait(10)
+    idle.append(processorTime() - before)
+    used.append((footprint(), openFiles()))
+    print(
+      "     round \(used.count) at \(Int(-begin.timeIntervalSinceNow)) s: \(Int(used.last?.memory ?? 0)) MB, "
+        + "\(used.last?.files ?? 0) files, \(processorTime()) s of processor time, "
+        + String(format: "%.2f s of it in 10 idle seconds", idle.last ?? 0))
+    fflush(stdout)
+  } while -begin.timeIntervalSinceNow < minutes * 60 || used.count < 4
+  let (first, last) = (used[1], used[used.count - 1])
+  check("everything opens and closes in every round", missing.isEmpty, "\(missing.sorted())")
+  check(
+    "the rounds leave no memory behind", last.memory < first.memory + 30,
+    "\(first.memory) MB, then \(last.memory) MB")
+  check(
+    "and no open files", last.files <= first.files + 8, "\(first.files), then \(last.files)")
+  let middle = idle.sorted()[idle.count / 2]
+  check("between them it is idle", middle < 0.2, String(format: "%.2f s in 10 s", middle))
+}
+
+/// The application was installed as Nookshot.app, opens at login, and the Finder puts the next version in its place.
+/// That one has no permission yet, so this comes last.
+func renamed() {
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    cd /Applications && mv nookshot.app between.app && mv between.app Nookshot.app
+    ls /Applications | grep -i nookshot
+    open /Applications/Nookshot.app; sleep 4; open /Applications/Nookshot.app; sleep 2
+    """)
+  func opensAtLogin() -> Bool? {
+    _ = pressControl("General")
+    wait(1)
+    let control = settingsElements().first {
+      labels($0).contains("Open at login")
+        && attribute($0, kAXRoleAttribute) as? String != kAXStaticTextRole
+    }
+    return (control.flatMap { attribute($0, kAXValueAttribute) } as? NSNumber)?.boolValue
+  }
+  let before = opensAtLogin()
+  _ = pressControl("Open at login")
+  wait(2)
+  check(
+    "opening at login can be switched on", before == false && opensAtLogin() == true,
+    "\(String(describing: before)), then \(String(describing: opensAtLogin()))")
+  _ = reference(nil, named: "login-on")
+  // Another version has another signature, and so another fingerprint.
+  run(
+    """
+    pkill -x nookshot; sleep 2
+    rm -rf "$RUNNER_TEMP/next" && mkdir "$RUNNER_TEMP/next"
+    ditto /Applications/Nookshot.app "$RUNNER_TEMP/next/nookshot.app"
+    plutil -replace CFBundleShortVersionString -string 99.0.0 "$RUNNER_TEMP/next/nookshot.app/Contents/Info.plist"
+    codesign --force --options runtime --entitlements packaging/entitlements.plist --sign - "$RUNNER_TEMP/next/nookshot.app"
+    osascript -e "tell application \\"Finder\\" to duplicate (POSIX file \\"$RUNNER_TEMP/next/nookshot.app\\" as alias) to (path to applications folder) with replacing"
+    ls /Applications | grep -i nookshot
+    codesign --verify --strict /Applications/nookshot.app && open /Applications/nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 2
+    """)
+  let version = Bundle(path: "/Applications/nookshot.app")?.infoDictionary?[
+    "CFBundleShortVersionString"]
+  check("the new version is in the place of the old one", version as? String == "99.0.0")
+  let names = (try? FileManager.default.contentsOfDirectory(atPath: "/Applications")) ?? []
+  check(
+    "there is only one", names.filter { $0.lowercased() == "nookshot.app" }.count == 1,
+    "\(names.filter { $0.lowercased().contains("nookshot") })")
+  check("it still opens at login", opensAtLogin() == true)
+  _ = reference(nil, named: "login-after")
 }
 
 /// The history is off, and another copy opens in the middle of a recording, as after an update.
@@ -383,19 +545,19 @@ func takenOver() {
     """
     pkill -x nookshot; sleep 2
     defaults write \(identifier) historyLimit -int 0
-    open /Applications/Nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 4
     """)
   press(kVK_ANSI_3, otherKeys)
   _ = waitFor { !cards().isEmpty }
   press(recordScreenKeys.code, recordScreenKeys.flags)
   wait(5)
-  run("open -n /Applications/Nookshot.app")
+  run("open -n /Applications/nookshot.app")
   wait(8)
   _ = reference(nil, named: "taken-over")
   check("a second copy brings back the picture and the recording", cards().count == 2)
   let film = newest(besides: [])
   check("the recording is whole", (film?.duration ?? 0) > 3.5, film?.summary ?? "none")
-  run("pkill -9 -x nookshot; sleep 1; open /Applications/Nookshot.app; sleep 5")
+  run("pkill -9 -x nookshot; sleep 1; open /Applications/nookshot.app; sleep 5")
   check("both survive a crash", cards().count == 2)
   closeCards()
   wait(2)
@@ -409,7 +571,7 @@ func takenOver() {
     """
     pkill -x nookshot; sleep 2
     defaults delete \(identifier) historyLimit
-    open /Applications/Nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 4
     """)
 }
 
@@ -532,7 +694,7 @@ func cutOff() {
   run("pkill -9 -x nookshot")
   wait(1)
   let left = newest(besides: known)?.duration ?? 0
-  run("open /Applications/Nookshot.app")
+  run("open /Applications/nookshot.app")
   check("a recording that was cut off comes back", waitFor(15) { !cards().isEmpty } != nil)
   wait(1)
   _ = reference(nil, named: "recovered")
@@ -558,7 +720,7 @@ func fullDisk() {
     hdiutil create -quiet -size 900m -fs APFS -volname small "$RUNNER_TEMP/small.dmg"
     hdiutil attach -quiet -nobrowse -mountpoint "\(folder)" "$RUNNER_TEMP/small.dmg"
     df -m "\(folder)" | tail -1
-    open /Applications/Nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 4
     """)
   press(recordScreenKeys.code, recordScreenKeys.flags)
   wait(4)
@@ -577,6 +739,6 @@ func fullDisk() {
     pkill -x nookshot; sleep 2
     hdiutil detach -quiet -force "\(folder)"; rmdir "\(folder)"
     mv "\(folder).aside" "\(folder)"
-    open /Applications/Nookshot.app; sleep 4
+    open /Applications/nookshot.app; sleep 4
     """)
 }

@@ -77,7 +77,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     let settings = item("Settings…", #selector(settingsItem))
     settings.keyEquivalent = ","
     menu.addItem(settings)
-    let quit = item("Quit Nookshot", #selector(NSApplication.terminate))
+    let quit = item("Quit nookshot", #selector(NSApplication.terminate))
     quit.target = nil
     quit.keyEquivalent = "q"
     menu.addItem(quit)
@@ -174,7 +174,7 @@ package enum WindowMenus {
       withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
     let application = NSMenu()
     application.addItem(
-      withTitle: "Quit Nookshot", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+      withTitle: "Quit nookshot", action: #selector(NSApplication.terminate), keyEquivalent: "q")
     for submenu in [application, edit, window] {
       let item = NSMenuItem()
       item.submenu = submenu
@@ -225,7 +225,7 @@ package enum StatusIcon {
       return true
     }
     image.isTemplate = true
-    image.accessibilityDescription = "Nookshot"
+    image.accessibilityDescription = "nookshot"
     return image
   }
 

@@ -139,7 +139,7 @@ package final class PermissionWindow {
     window = NSWindow(
       contentViewController: NSHostingController(rootView: PermissionView(model: model)))
     window.styleMask = [.titled, .closable]
-    window.title = "Nookshot"
+    window.title = "nookshot"
     window.isReleasedWhenClosed = false
   }
 

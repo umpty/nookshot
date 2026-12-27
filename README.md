@@ -8,11 +8,11 @@ Not released yet.
 
 ## Install and update
 
-Needs macOS 15 or newer. Open the disk image and drag Nookshot to Applications. To update, quit Nookshot first and do the same.
+Needs macOS 15 or newer. Open the disk image and drag nookshot to Applications. To update, quit nookshot first and do the same.
 
 The application is not signed with an Apple certificate. When the disk image was downloaded with a browser, macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
 
-At the first start Nookshot asks for Screen & System Audio Recording, the one permission it needs for pictures. Click Allow, switch Nookshot on in System Settings, and click Reopen. At the first capture, and about once a month after that, macOS asks whether Nookshot may go on. After an update macOS wants this again, because the permission belongs to one build.
+At the first start nookshot asks for Screen & System Audio Recording, the one permission it needs for pictures. Click Allow, switch nookshot on in System Settings, and click Reopen. At the first capture, and about once a month after that, macOS asks whether nookshot may go on. After an update macOS wants this again, because the permission belongs to one build.
 
 ## Usage
 
@@ -83,11 +83,11 @@ Drag to record an area, click a window to record it alone, or click beside all w
 |---|---|
 | G | GIF in place of MP4 |
 | S | System sound |
-| M | Microphone. macOS asks once whether Nookshot may use it |
+| M | Microphone. macOS asks once whether nookshot may use it |
 | P | Pointer |
 | C | Clicks |
 
-While it runs, the menu bar shows a red dot, the time, and a microphone when that is on. Click it to stop, or press the keys again. Nothing of Nookshot is in the recording. A window that is recorded alone has a sign of macOS in its title bar, in place of its buttons. An area drawn around the window has none.
+While it runs, the menu bar shows a red dot, the time, and a microphone when that is on. Click it to stop, or press the keys again. Nothing of nookshot is in the recording. A window that is recorded alone has a sign of macOS in its title bar, in place of its buttons. An area drawn around the window has none.
 
 It ends in the corner like a picture. ⌘C copies the file, and Edit opens it to cut the start and the end:
 
@@ -96,7 +96,7 @@ It ends in the corner like a picture. ⌘C copies the file, and Edit opens it to
 - MP4 or GIF, and the width of a GIF, can still be changed here. Sound is only there when it was recorded.
 - What is cut off is not in the file that you pass on. The history keeps the whole recording.
 
-A recording is on the disk while it is made. When the Mac or Nookshot stops in the middle, it is back at the next start, without its last seconds. It ends by itself before the disk is full.
+A recording is on the disk while it is made. When the Mac or nookshot stops in the middle, it is back at the next start, without its last seconds. It ends by itself before the disk is full.
 
 ## Configuration
 

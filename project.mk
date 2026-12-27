@@ -1,4 +1,4 @@
-app := Nookshot
+app := nookshot
 binary := nookshot
 COVERAGE := 80
 VERSION ?= $(shell dist/bin/$(binary) --version)

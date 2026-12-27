@@ -85,7 +85,14 @@ final class Stage: NSObject, NSApplicationDelegate {
     NSApp.activate(ignoringOtherApps: true)
     Thread.detachNewThread {
       wait(2)
-      scenario()
+      if let minutes = ProcessInfo.processInfo.environment["LONG"].flatMap(Double.init), minutes > 0
+      {
+        endurance(minutes: minutes)
+      } else {
+        scenario()
+        endurance(minutes: 0)
+        renamed()
+      }
       print(failures == 0 ? "all live tests passed" : "\(failures) live tests failed")
       exit(failures == 0 ? 0 : 1)
     }
@@ -180,7 +187,7 @@ func windows() -> [Shown] {
   let list =
     CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
   return list.compactMap { entry in
-    guard entry[kCGWindowOwnerName as String] as? String == "Nookshot",
+    guard entry[kCGWindowOwnerName as String] as? String == "nookshot",
       let bounds = entry[kCGWindowBounds as String] as? [String: Any],
       let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary)
     else { return nil }
@@ -781,7 +788,7 @@ func scenario() {
 
   // Settings open when the application is opened again, and give the keyboard back when they close.
   func settings() -> Shown? { windows().first { $0.layer == 0 && $0.frame.width > 300 } }
-  _ = try? Process.run(URL(filePath: "/usr/bin/open"), arguments: ["/Applications/Nookshot.app"])
+  _ = try? Process.run(URL(filePath: "/usr/bin/open"), arguments: ["/Applications/nookshot.app"])
   check("opening it again shows the settings", waitFor { settings() != nil } != nil)
   wait(1.5)
   _ = reference(nil, named: "settings")
