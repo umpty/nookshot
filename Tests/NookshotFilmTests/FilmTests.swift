@@ -213,6 +213,23 @@ import Testing
     }
   }
 
+  @Test func manyExportsAtOnceComeToAnEnd() async throws {
+    try await withFolder { folder in
+      let film = try await film(in: folder)
+      let range = FilmRange(duration: film.duration)
+      try await withThrowingTaskGroup(of: Void.self) { group in
+        for number in 0..<24 {
+          group.addTask {
+            try await film.export(
+              range, as: .mp4, gifWidth: 0, to: folder.appending(path: "\(number).mp4"))
+          }
+        }
+        try await group.waitForAll()
+      }
+      #expect(try await Film(folder.appending(path: "23.mp4")).duration > 2.9)
+    }
+  }
+
   @Test func exportCanBeStopped() async throws {
     try await withFolder { folder in
       let film = try await film(in: folder)

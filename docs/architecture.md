@@ -24,7 +24,7 @@ Everything above the protocols is tested with made pictures and without a window
 
 ## Concurrency
 
-The main actor owns all state that is shown. Work on pixels and files runs in `@concurrent` functions on values that can be sent. The history on disk is an actor. Frames and sound of a recording arrive on a queue that ScreenCaptureKit asks for, and `FilmWriter` keeps its state in one lock, because it is told from there and from the main actor. Unsafe code is limited to calls of the system that hand over pointers, and each one says why it holds.
+The main actor owns all state that is shown. Work on pixels and files runs in `@concurrent` functions on values that can be sent. The history on disk is an actor. Frames and sound of a recording arrive on a queue that ScreenCaptureKit asks for, and `FilmWriter` keeps its state in one lock, because it is told from there and from the main actor. An export has threads of its own: reading a film blocks until the system has decoded something, and on a machine with three cores three exports at once took all the threads that the system needed for that. Unsafe code is limited to calls of the system that hand over pointers, and each one says why it holds.
 
 ## Data
 

@@ -4,8 +4,23 @@ package import Foundation
 package import NookshotCore
 import VideoToolbox
 
+/// Reading a film blocks its thread until the system has decoded something, which can need the threads that all tasks
+/// share. So an export runs on threads of its own.
+private final class ExportThreads: TaskExecutor {
+  private let queue = DispatchQueue(
+    label: "io.github.umpty.nookshot.export", qos: .userInitiated, attributes: .concurrent)
+
+  func enqueue(_ job: consuming ExecutorJob) {
+    let job = UnownedJob(job)
+    // SAFETY: a job is handed over once and run once, and the closure keeps this object for as long as it runs.
+    queue.async { unsafe job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+  }
+}
+
 extension Film {
   package typealias Progress = @Sendable (Double) -> Void
+
+  private static let threads = ExportThreads()
 
   /// Writes the part in `range` to `file`. Nothing outside of it is in the result.
   @concurrent
@@ -14,9 +29,11 @@ extension Film {
     progress: Progress = { _ in }
   ) async throws {
     do {
-      switch format {
-      case .mp4: try await exportMovie(range, to: file, progress)
-      case .gif: try await exportGif(range, width: gifWidth, progress).write(to: file)
+      try await withTaskExecutorPreference(Self.threads) {
+        switch format {
+        case .mp4: try await exportMovie(range, to: file, progress)
+        case .gif: try await exportGif(range, width: gifWidth, progress).write(to: file)
+        }
       }
     } catch {
       try? FileManager.default.removeItem(at: file)
