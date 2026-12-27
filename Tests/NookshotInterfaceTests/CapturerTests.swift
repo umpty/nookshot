@@ -79,7 +79,7 @@ import Testing
       #expect(bench.previews.entries.isEmpty)
       #expect(bench.store.lastArea == nil)
       #expect(await bench.history.entries.isEmpty)
-      #expect(bench.complaints == 0)
+      #expect(bench.told.isEmpty)
     }
   }
 
@@ -190,7 +190,7 @@ import Testing
       await bench.capturer.take(.area)
       #expect(asked == 1)
       #expect(!bench.overlay.isOpen)
-      #expect(!bench.store.hadPermission)
+      #expect(bench.store.permittedBuild == nil)
     }
   }
 
@@ -198,8 +198,14 @@ import Testing
     try await withBench { bench in
       bench.screen.fails = true
       await bench.capturer.take(.area)
-      #expect(bench.complaints == 1)
+      #expect(bench.told.count == 1 && bench.told[0].hasPrefix("Nothing was captured: "))
       bench.screen.fails = false
+      var asked = 0
+      bench.capturer.needsPermission = { asked += 1 }
+      bench.screen.problem = .notAllowed
+      await bench.capturer.take(.area)
+      #expect(asked == 1 && bench.told.count == 1)
+      bench.screen.problem = nil
       await bench.capturer.take(.screen)
       #expect(bench.previews.entries.count == 1)
     }

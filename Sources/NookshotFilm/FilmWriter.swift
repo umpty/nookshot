@@ -122,6 +122,13 @@ package final class FilmWriter: Sendable {
     }
   }
 
+  package var hasFrame: Bool { state.withLock { $0.start != nil } }
+
+  /// Adds a frame when there is none yet, for a screen that sends none by itself.
+  package func addFirst(_ frame: FilmSample) {
+    if !hasFrame { add(frame) }
+  }
+
   /// Writes the newest frame, a little later when its time is taken.
   private static func append(at time: CMTime, _ state: inout State) -> FilmProblem? {
     guard let frame = state.frame else { return nil }

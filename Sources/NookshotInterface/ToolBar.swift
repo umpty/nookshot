@@ -8,6 +8,7 @@ final class ToolBar: NSObject, NSToolbarDelegate {
   private static let drag = NSToolbarItem.Identifier("drag")
   private static let save = NSToolbarItem.Identifier("save")
   private static let copy = NSToolbarItem.Identifier("copy")
+  private static let delete = NSToolbarItem.Identifier("delete")
   private static let groupNames = ["Selection", "Marks", "Hide", "Crop"]
 
   let toolbar: NSToolbar
@@ -64,6 +65,8 @@ final class ToolBar: NSObject, NSToolbarDelegate {
 
   @objc private func saveChosen() { perform(.save) }
 
+  @objc private func deleteChosen() { perform(.delete) }
+
   @objc private func copyChosen() { perform(.copy) }
 
   private static func identifier(_ index: Int) -> NSToolbarItem.Identifier {
@@ -71,7 +74,9 @@ final class ToolBar: NSObject, NSToolbarDelegate {
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    tools.indices.map(Self.identifier) + [.flexibleSpace, Self.drag, Self.save, Self.copy]
+    tools.indices.map(Self.identifier) + [
+      .flexibleSpace, Self.delete, Self.drag, Self.save, Self.copy,
+    ]
   }
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -90,6 +95,8 @@ final class ToolBar: NSObject, NSToolbarDelegate {
     } else if identifier == Self.drag {
       item.view = handle
       item.label = "Drag"
+    } else if identifier == Self.delete {
+      fill(item, "Delete", "trash", "⌘⌫", #selector(deleteChosen))
     } else if identifier == Self.save {
       fill(item, "Save", "square.and.arrow.down", "⌘S", #selector(saveChosen))
     } else if identifier == Self.copy {

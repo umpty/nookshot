@@ -1,3 +1,4 @@
+import AVFoundation
 package import Foundation
 package import NookshotCore
 package import NookshotFilm
@@ -7,40 +8,42 @@ package import NookshotFilm
 package final class Reel {
   /// Everything the file depends on.
   private struct Wish: Equatable {
-    let range: FilmRange
-    let format: FilmFormat
-    let gifWidth: Int
+    let choice: FilmChoice
     let name: String
   }
 
   package let entry: History.Entry
-  package let film: Film
-  package var range: FilmRange
+  package private(set) var film: Film
+  package var choice: FilmChoice
+  /// Whether another program may still read a file that was made here.
+  package var isTaken = false
   /// How much of the file is made, from 0 to 1.
   package var progress: (Double) -> Void = { _ in }
-  private let folder: URL
+  /// Where the files are that are copied and dragged out.
+  package let folder: URL
+  private let history: History
   private var work: (wish: Wish, task: Task<URL, any Error>)?
   private var made: (wish: Wish, file: URL)?
 
-  init(_ entry: History.Entry, _ film: Film, range: FilmRange, folder: URL) {
+  init(
+    _ entry: History.Entry, _ film: Film, choice: FilmChoice, history: History, files: URL
+  ) {
     self.entry = entry
     self.film = film
-    self.range = range
-    self.folder = folder
+    self.choice = choice
+    self.history = history
+    folder = files.appending(path: entry.id.uuidString)
   }
 
   package func name(_ preferences: Preferences) -> String {
     NamePattern(preferences.namePattern).forRecordings.name(
       .init(
         date: entry.date, application: entry.application,
-        pixels: preferences.film.format == .gif
-          ? film.gifSize(width: preferences.film.gifWidth) : film.size))
+        pixels: choice.format == .gif ? film.gifSize(width: choice.gifWidth) : film.size))
   }
 
   private func wish(_ preferences: Preferences) -> Wish {
-    Wish(
-      range: range, format: preferences.film.format, gifWidth: preferences.film.gifWidth,
-      name: name(preferences))
+    Wish(choice: choice, name: name(preferences))
   }
 
   /// The file, when it is made already.
@@ -57,16 +60,24 @@ package final class Reel {
     let wish = wish(preferences)
     if let work, work.wish == wish { return try await work.task.value }
     work?.task.cancel()
-    let place = folder.appending(path: entry.id.uuidString).appending(path: UUID().uuidString)
+    let place = folder.appending(path: UUID().uuidString)
     let (values, report) = AsyncStream.makeStream(
       of: Double.self, bufferingPolicy: .bufferingNewest(1))
     let listener = Task { for await value in values { progress(value) } }
+    let whole = choice.format == .mp4 && choice.range.isWhole
     let task = Task { [film] in
       defer { report.finish() }
       try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
-      let file = place.appending(path: "\(wish.name).\(wish.format.rawValue)")
-      try await film.export(wish.range, as: wish.format, gifWidth: wish.gifWidth, to: file) {
-        report.yield($0)
+      let choice = wish.choice
+      let file = place.appending(path: "\(wish.name).\(choice.format.rawValue)")
+      if whole {
+        // The file system shares the bytes, so this one takes no space of its own.
+        let complete = try await complete { report.yield($0) }
+        try FileManager.default.copyItem(at: complete, to: file)
+      } else {
+        try await film.export(
+          choice.range, as: choice.format, gifWidth: choice.gifWidth, to: file
+        ) { report.yield($0) }
       }
       return file
     }
@@ -80,5 +91,37 @@ package final class Reel {
     return file
   }
 
+  /// The whole recording as an MP4 in the history, where it takes the place of the file it grew in.
+  private func complete(_ progress: @escaping Film.Progress) async throws -> URL {
+    let file = history.completeFile(of: entry.id)
+    if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) { return file }
+    let growing = file.deletingLastPathComponent().appending(
+      path: UUID().uuidString + History.partSuffix)
+    defer { try? FileManager.default.removeItem(at: growing) }
+    try await film.export(
+      FilmRange(duration: film.duration), as: .mp4, gifWidth: 0, to: growing, progress: progress)
+    try FileManager.default.moveItem(at: growing, to: file)
+    return file
+  }
+
+  /// Lets go of the file the recording grew in, once nothing plays it any more.
+  package func settle() async {
+    let file = history.completeFile(of: entry.id)
+    guard film.asset.url != file, let film = try? await Film(file) else { return }
+    self.film = film
+    await history.dropGrowingFile(of: entry.id)
+  }
+
   package func stop() { work?.task.cancel() }
+
+  /// Returns when nothing is written any more.
+  package func stopped() async {
+    stop()
+    _ = try? await work?.task.value
+  }
+
+  /// Removes the files, unless another program may still read them.
+  package func removeFiles() {
+    if !isTaken { try? FileManager.default.removeItem(at: folder) }
+  }
 }

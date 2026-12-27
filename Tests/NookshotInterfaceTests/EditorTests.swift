@@ -31,6 +31,7 @@ private final class Table {
   var copies = true
   var problem: String?
   var isKept = true
+  var deleted = 0
 
   init(
     size: CGSize = CGSize(width: 900, height: 560), drawing: Drawing = Drawing(),
@@ -45,6 +46,7 @@ private final class Table {
         copy: { relay.table?.copy($0) ?? false },
         save: { drawing in relay.table.map { $0.save(drawing) } ?? "gone" }, file: { _ in nil },
         keep: { relay.table?.kept.append($0) }, isKept: { relay.table?.isKept ?? false },
+        delete: { relay.table?.deleted += 1 },
         closed: { relay.table?.closed.append(($0, $1)) },
         remember: { relay.table?.remembered = ($0, $1) }))
     relay.table = self
@@ -383,8 +385,13 @@ private let sampleMarks: [Mark] = [
   private func edit(_ bench: Bench) async throws -> (id: UUID, editor: EditorWindow) {
     await bench.capturer.take(.screen)
     let entry = try #require(bench.previews.entries.first)
-    bench.captures.act(.edit, on: entry.id)
-    return (entry.id, try #require(bench.captures.editors[entry.id]))
+    return (entry.id, try await openEditor(bench, entry.id))
+  }
+
+  private func openEditor(_ bench: Bench, _ id: UUID) async throws -> EditorWindow {
+    bench.captures.act(.edit, on: id)
+    try await until { bench.captures.editors[id] != nil }
+    return try #require(bench.captures.editors[id])
   }
 
   private func draw(_ editor: EditorWindow, _ tool: Tool = .cover) {
@@ -422,8 +429,7 @@ private let sampleMarks: [Mark] = [
       let folder = bench.folder.appending(path: "Files/\(id.uuidString)").path(
         percentEncoded: false)
       try await until { bench.captures.file(of: id) != nil }
-      bench.captures.act(.edit, on: id)
-      let editor = try #require(bench.captures.editors[id])
+      let editor = try await openEditor(bench, id)
       draw(editor)
       editor.perform(.copy)
       try await until {
@@ -445,8 +451,7 @@ private let sampleMarks: [Mark] = [
       #expect(try Pictures.difference(dragged, plain) > 0.05)
       let folder = file.deletingLastPathComponent().path(percentEncoded: false)
       #expect(try FileManager.default.contentsOfDirectory(atPath: folder).count == 1)
-      bench.captures.act(.edit, on: id)
-      #expect(bench.captures.editors[id]?.canvas.editor.drawing.marks.count == 1)
+      #expect(try await openEditor(bench, id).canvas.editor.drawing.marks.count == 1)
     }
   }
 
@@ -494,10 +499,9 @@ private let sampleMarks: [Mark] = [
     }
   }
 
-  @Test func withoutHistoryClosingAsksAndEndingWaits() async throws {
+  @Test func marksThatCannotBeStoredAskBeforeTheEnd() async throws {
     try await withBench { bench in
-      bench.store.update { $0.historyLimit = 0 }
-      await bench.history.keep(0)
+      try Data().write(to: bench.folder.appending(path: "History"))
       let (_, editor) = try await edit(bench)
       var asked = 0
       editor.ask = { _ in
@@ -506,6 +510,7 @@ private let sampleMarks: [Mark] = [
       }
       #expect(bench.captures.mayEnd())
       draw(editor)
+      try await until { editor.notice == "Not kept in Recent" }
       #expect(!bench.captures.mayEnd())
       try await until { asked == 1 }
       #expect(bench.captures.editors.count == 1)
@@ -535,14 +540,19 @@ private let sampleMarks: [Mark] = [
       entry.card.setHovered(true)
       #expect(!bench.hotKeys.active.map(\.shortcut).contains(commandE))
       bench.hotKeys.press(Shortcut(keyCode: 36, character: nil, modifiers: .command))
-      #expect(bench.captures.editors.count == 1)
+      try await until { bench.captures.editors.count == 1 }
     }
   }
 
   @Test func missingPictureIsHeard() async throws {
     try await withBench { bench in
+      var asked = 0
+      bench.captures.askAboutDamage = {
+        asked += 1
+        return false
+      }
       await bench.captures.open(History.Entry(id: UUID(), date: Date(), application: nil), on: 1)
-      #expect(bench.complaints == 1 && bench.captures.editors.isEmpty)
+      #expect(asked == 1 && bench.captures.editors.isEmpty)
     }
   }
 }

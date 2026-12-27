@@ -10,6 +10,9 @@ import Testing
 @MainActor
 final class FakeScreen: ScreenSource {
   var isAllowed = true
+  var build = "one"
+  var openedSettings = 0
+  var problem: ScreenProblem?
   var pointer = CGPoint(x: 100, y: 100)
   var displays = [Display(id: 1, frame: CGRect(x: 0, y: 0, width: 1200, height: 800), scale: 2)]
   var windowList: [WindowInfo] = []
@@ -24,11 +27,13 @@ final class FakeScreen: ScreenSource {
   struct Failure: Error {}
 
   func askForAccess() { askedForAccess += 1 }
+  func openAccessSettings() { openedSettings += 1 }
   func forgetAccess() async { forgotAccess += 1 }
   func windows() -> [WindowInfo] { windowList }
   func ownWindowsChanged() { lookedUp += 1 }
 
   func pictures(of ids: [CGDirectDisplayID]) async throws -> [DisplayPicture] {
+    if let problem { throw problem }
     if fails { throw Failure() }
     takenDisplays.append(ids)
     return try displays.filter { ids.contains($0.id) }.map {
@@ -205,7 +210,6 @@ final class Bench {
   let recorder: Recorder
   private(set) var presented: [NSWindow] = []
   let folder: URL
-  private(set) var complaints = 0
   private(set) var told: [String] = []
 
   init() throws {
@@ -214,7 +218,7 @@ final class Bench {
     let store = PreferencesStore(defaults: MemoryStorage())
     self.store = store
     store.update { [folder] in $0.folder = folder.appending(path: "Saved") }
-    history = History(root: folder.appending(path: "History"), limit: 10)
+    history = History(root: folder.appending(path: "History"), limit: .init(count: 10))
     overlay = Overlay(place: { _ in })
     previews = Previews(hotKeys: hotKeys, preferences: { store.current }, place: { _ in })
     previews.usableArea = { _ in CGRect(x: 0, y: 0, width: 1200, height: 760) }
@@ -230,14 +234,12 @@ final class Bench {
       films: films, place: { _ in })
     capturer = Capturer(screen: screen, store: store, overlay: overlay, captures: captures)
     relay.present = { [weak self] in self?.presented.append($0) }
-    captures.complain = { [weak self] in self?.complaints += 1 }
-    films.complain = { [weak self] in self?.complaints += 1 }
-    recorder.tell = { [weak self] in self?.told.append($0) }
+    recorder.tell = { [weak self] in self?.told.append("\($0): \($1)") }
     recorder.now = { Date(timeIntervalSince1970: 1_000_000_000) }
     recorder.frontApplication = { "Notes" }
     capturer.now = { Date(timeIntervalSince1970: 1_000_000_000) }
     capturer.frontApplication = { "Notes" }
-    capturer.complain = { [weak self] in self?.complaints += 1 }
+    capturer.tell = { [weak self] in self?.told.append("\($0): \($1)") }
   }
 
   private final class Relay {

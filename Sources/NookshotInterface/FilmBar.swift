@@ -2,7 +2,7 @@ package import AppKit
 package import NookshotCore
 
 /// What can be changed about a recording right before it starts.
-package enum FilmChoice: String, CaseIterable, Sendable {
+package enum FilmSwitch: String, CaseIterable, Sendable {
   case gif
   case systemSound
   case microphone
@@ -48,7 +48,7 @@ package enum FilmChoice: String, CaseIterable, Sendable {
 }
 
 extension FilmOptions {
-  package func isOn(_ choice: FilmChoice) -> Bool {
+  package func isOn(_ choice: FilmSwitch) -> Bool {
     switch choice {
     case .gif: format == .gif
     case .systemSound: hasSystemSound
@@ -59,11 +59,11 @@ extension FilmOptions {
   }
 
   /// Whether the choice makes a difference.
-  package func isPossible(_ choice: FilmChoice) -> Bool {
+  package func isPossible(_ choice: FilmSwitch) -> Bool {
     choice != .systemSound && choice != .microphone || format == .mp4
   }
 
-  package mutating func toggle(_ choice: FilmChoice) {
+  package mutating func toggle(_ choice: FilmSwitch) {
     guard isPossible(choice) else { return }
     switch choice {
     case .gif: format = format == .gif ? .mp4 : .gif
@@ -79,9 +79,9 @@ extension FilmOptions {
 final class FilmBar: NSView {
   private var toggles: [FilmToggle] = []
 
-  init(choose: @escaping (FilmChoice) -> Void) {
+  init(choose: @escaping (FilmSwitch) -> Void) {
     let step = Theme.Size.titleBar
-    let count = CGFloat(FilmChoice.allCases.count)
+    let count = CGFloat(FilmSwitch.allCases.count)
     super.init(
       frame: CGRect(
         x: 0, y: 0, width: count * step + (count + 1) * Theme.Space.tiny,
@@ -89,7 +89,7 @@ final class FilmBar: NSView {
     wantsLayer = true
     layer?.backgroundColor = Theme.OnPicture.tag.cgColor
     layer?.cornerRadius = Theme.Radius.card
-    for (index, choice) in FilmChoice.allCases.enumerated() {
+    for (index, choice) in FilmSwitch.allCases.enumerated() {
       let toggle = FilmToggle(choice) { choose(choice) }
       toggle.setFrameOrigin(
         CGPoint(
@@ -117,13 +117,13 @@ final class FilmBar: NSView {
 
 /// One choice, with its key below it.
 final class FilmToggle: NSView {
-  let choice: FilmChoice
+  let choice: FilmSwitch
   private let press: () -> Void
   private let image = NSImageView()
   private let word = NSTextField(labelWithString: "")
   private let key = NSTextField(labelWithString: "")
 
-  init(_ choice: FilmChoice, press: @escaping () -> Void) {
+  init(_ choice: FilmSwitch, press: @escaping () -> Void) {
     self.choice = choice
     self.press = press
     super.init(

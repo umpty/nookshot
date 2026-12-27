@@ -32,9 +32,11 @@ The main actor owns all state that is shown. Work on pixels and files runs in `@
 |---|---|---|
 | Preferences | The defaults of `io.github.umpty.nookshot` | One key for each preference. One that cannot be read falls back alone |
 | History | `~/Library/Application Support/Nookshot/History/<id>/` | `picture.png` as it was taken, `capture.json`, and `drawing.json` with the marks once there are any. A recording has `recording.mov` in place of the picture, and `cut.json` with the part that is wanted. All of them have a `version`. What another version wrote is left alone |
-| Files to drag out | `~/Library/Caches/io.github.umpty.nookshot/Files/<id>/` | The file as it would be saved, also what was copied of a recording. Removed a day later at the next start |
+| Files to drag out | `~/Library/Caches/io.github.umpty.nookshot/Files/<id>/` | The file as it would be saved, also what was copied of a recording. Removed when the preview closes. What another program took is removed a day later |
 
-The history is readable by its owner only, holds the last 50 captures unless set otherwise, and is empty when it is off. Then a recording is only there until its preview is closed. Delete removes a capture from the history and the cache.
+The history is readable by its owner only, left out of Time Machine, and holds the last 50 captures and 5 GB unless set otherwise. A capture is open until somebody copied, saved, dragged, closed or deleted it. An open one, one that is still being recorded and one that cannot be read are never removed by a limit, also when the history is off. Whatever is open when the application starts is a preview again.
+
+Nothing is removed at a start before every other copy of the application has ended, because it may still write to the same folder. A recording grows as `recording.mov` and becomes `recording.mp4`, which takes its place. Files to drag out share the bytes of the history where the file system can. They are removed when the preview closes, unless another program took them.
 
 ## Flows
 

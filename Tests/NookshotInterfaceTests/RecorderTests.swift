@@ -82,14 +82,14 @@ extension Bench {
       }
       // Nothing was filmed, so nothing is kept.
       #expect(await bench.history.entries.isEmpty)
-      #expect(bench.told == ["Nothing was recorded", "Nothing was recorded"])
+      #expect(bench.told.count == 2 && bench.told[0].hasPrefix("Nothing was recorded"))
     }
   }
 
   @Test func howItIsRecordedCanBeChangedOnTheWay() async throws {
     try await withBench { bench in
       try await bench.chooseForRecording { overlay in
-        for choice in [FilmChoice.systemSound, .microphone, .pointer, .clicks] {
+        for choice in [FilmSwitch.systemSound, .microphone, .pointer, .clicks] {
           overlay.change(choice)
         }
         overlay.handle(.press(CGPoint(x: 10, y: 10)))
@@ -97,17 +97,19 @@ extension Bench {
       }
       let options = try #require(bench.camera.orders.first?.options)
       #expect(options.hasSystemSound && options.hasMicrophone && !options.pointer && options.clicks)
-      #expect(bench.store.current.film == options)
+      // It holds for this one recording. What the next one starts with is only set in Settings.
+      #expect(bench.store.current.film == FilmOptions())
+      #expect(bench.recorder.hasMicrophone)
       #expect(bench.camera.askedForMicrophone == 1)
       await bench.recorder.stop()
       try await bench.chooseForRecording { overlay in
-        overlay.change(.gif)
         overlay.change(.microphone)
         overlay.handle(.cancel)
       }
-      let film = bench.store.current.film
-      #expect(film.format == .gif && film.microphone && !film.hasMicrophone)
       #expect(bench.camera.orders.count == 1)
+      await bench.recorder.toggle(.recordScreen)
+      #expect(bench.camera.orders.last?.options == FilmOptions() && !bench.recorder.hasMicrophone)
+      await bench.recorder.stop()
     }
   }
 
@@ -135,7 +137,7 @@ extension Bench {
       #expect(bench.previews.entries.first?.card.messageText == "Disk full")
       #expect(await bench.history.entries.first?.film?.duration != nil)
       await bench.recorder.toggle(.recordScreen)
-      #expect(!bench.recorder.isRecording && bench.told == ["Disk full"])
+      #expect(!bench.recorder.isRecording && bench.told == ["Recording did not start: Disk full"])
     }
   }
 
@@ -143,7 +145,8 @@ extension Bench {
     try await withBench { bench in
       bench.camera.fails = true
       await bench.recorder.toggle(.recordScreen)
-      #expect(!bench.recorder.isRecording && bench.told == ["Recording did not start"])
+      #expect(!bench.recorder.isRecording && bench.told.count == 1)
+      #expect(bench.told[0].hasPrefix("Recording did not start: "))
       #expect(await bench.history.entries.isEmpty)
       bench.camera.fails = false
       await bench.recorder.toggle(.recordScreen)
@@ -163,13 +166,14 @@ extension Bench {
       try FileManager.default.copyItem(at: bench.folder.appending(path: "History"), to: left)
       let empty = left.appending(path: UUID().uuidString)
       try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: false)
-      let unreadable = History(root: left, limit: 9)
+      let unreadable = History(root: left, limit: .init(count: 9))
       let broken = UUID()
       try Data("half a film".utf8).write(
-        to: await unreadable.beginFilm(broken, date: .distantPast, application: nil))
+        to: await unreadable.beginFilm(
+          broken, date: .distantPast, application: nil, options: FilmOptions()))
       await bench.recorder.stop()
 
-      let history = History(root: left, limit: 9)
+      let history = History(root: left, limit: .init(count: 9))
       let films = Films(
         clipboard: bench.clipboard, store: bench.store, history: history, previews: bench.previews,
         files: bench.folder.appending(path: "Files"), present: { _ in })
@@ -180,15 +184,15 @@ extension Bench {
       await recorder.recover()
       let entry = try #require(bench.previews.entries.first)
       #expect(entry.card.messageText == "Recovered")
-      let duration = try #require(await history.entries.first?.film?.duration)
+      let duration = try #require(await history.entries.compactMap(\.film?.duration).first)
       #expect(duration >= 5 - 2 * FilmWriter.fragment, "\(duration)")
       // What cannot be read is not thrown away.
       #expect(await history.unfinishedFilms.map(\.id) == [broken])
       #expect(bench.previews.entries.count == 1)
-      await history.keep(0)
+      await history.keep(.init(count: 0))
       // The history is off, so it only lives as long as its preview.
       bench.previews.close(entry.id)
-      try await until { await history.entries.isEmpty }
+      try await until { await history.entries.filter { !$0.isDamaged }.map(\.id) == [broken] }
     }
   }
 }
@@ -204,12 +208,9 @@ extension Bench {
       let name = try #require(bench.savedFiles().first)
       #expect(name.hasPrefix("Recording ") && name.hasSuffix(".mp4"))
       let entry = try #require(await bench.history.entries.first)
-      bench.store.update {
-        $0.film.format = .gif
-        $0.film.gifWidth = 480
-      }
       await bench.films.open(entry, on: 1)
       let window = try #require(bench.films.windows[id])
+      window.choose(.gif, width: 480)
       window.perform(.copy)
       try await until { bench.films.windows.isEmpty }
       let file = try #require(bench.clipboard.files.first)
@@ -245,7 +246,7 @@ extension Bench {
       #expect(bench.previews.entries.isEmpty)
       await bench.films.open(
         History.Entry(id: UUID(), date: Date(), application: nil, film: .init(duration: 1)), on: 1)
-      #expect(bench.complaints == 1)
+      #expect(bench.films.windows.isEmpty)
     }
   }
 
@@ -354,7 +355,7 @@ extension Bench {
       #expect(end.accessibilityPerformDecrement() && end.accessibilityLabel() == "End")
       try await Task.sleep(for: .milliseconds(500))
       try Pictures.drawWindow(window.window, named: "film-\(suffix)", appearance: appearance)
-      bench.store.update { $0.film.format = .gif }
+      window.choose(.gif, width: 800)
       window.window.close()
       try await until { bench.previews.entries.count == 1 }
       bench.films.act(.edit, on: id)
@@ -373,7 +374,6 @@ extension Bench {
         overlay.handle(.move(CGPoint(x: 500, y: 320)))
         try Pictures.draw(view, named: "overlay-record")
         view.keyDown(with: try key(5, "g"))
-        #expect(bench.store.current.film.format == .gif)
         try Pictures.draw(view, named: "overlay-record-gif")
         overlay.handle(.cancel)
       }

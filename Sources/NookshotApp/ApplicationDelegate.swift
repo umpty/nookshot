@@ -7,7 +7,6 @@ import NookshotSystem
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
   private let application = Application(ApplicationDelegate.surroundings())
   private var statusItem: NSStatusItem?
-  private static let mostWaits = 120
   private static let waitInterval = Duration.milliseconds(500)
 
   private static func surroundings() -> Surroundings {
@@ -28,6 +27,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     around.setInDock = { NSApp.setActivationPolicy($0 ? .regular : .accessory) }
     around.askAboutMicrophone = ApplicationDelegate.askAboutMicrophone
     around.tell = ApplicationDelegate.tell
+    around.askAboutDamage = ApplicationDelegate.askAboutDamage
     return around
   }
 
@@ -40,24 +40,25 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     item.button?.font = .monospacedDigitSystemFont(ofSize: 0, weight: .medium)
     item.menu = application.menu.menu
     statusItem = item
-    application.recordingChanged = { [weak self] in self?.showRecording($0) }
+    application.recordingChanged = { [weak self] in self?.showRecording($0, hasMicrophone: $1) }
     let center = NotificationCenter.default
     center.addObserver(
       self, selector: #selector(windowClosed), name: NSWindow.willCloseNotification, object: nil)
     Task {
       await application.start()
-      if await Self.haveEnded(others) { await application.recover() }
+      await Self.waitForEnd(of: others)
+      await application.recover()
     }
   }
 
   /// While a recording goes on, a click on the item stops it, with any button.
-  private func showRecording(_ elapsed: Double?) {
+  private func showRecording(_ elapsed: Double?, hasMicrophone: Bool) {
     guard let item = statusItem else { return }
     if let elapsed {
       if item.menu != nil {
         item.menu = nil
         item.length = NSStatusItem.variableLength
-        item.button?.image = StatusIcon.recordingIcon()
+        item.button?.image = StatusIcon.recordingIcon(hasMicrophone: hasMicrophone)
         item.button?.target = self
         item.button?.action = #selector(statusItemPressed)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -73,11 +74,21 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
   @objc private func statusItemPressed() { application.stopRecording() }
 
-  private static func tell(_ text: String) {
+  private static func tell(_ text: String, _ reason: String) {
     let alert = NSAlert()
     alert.messageText = text
+    alert.informativeText = reason
     NSApp.activate()
     alert.runModal()
+  }
+
+  private static func askAboutDamage() async -> Bool {
+    let alert = NSAlert()
+    alert.messageText = "Capture cannot be read"
+    alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+    alert.addButton(withTitle: "Cancel")
+    NSApp.activate()
+    return alert.runModal() == .alertFirstButtonReturn
   }
 
   private static func askAboutMicrophone() async -> Recorder.MicrophoneChoice {
@@ -131,11 +142,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
   }
 
   /// Waits for the other copies, which may still complete a recording.
-  private static func haveEnded(_ copies: [NSRunningApplication]) async -> Bool {
-    for _ in 0..<mostWaits where !copies.allSatisfy(\.isTerminated) {
-      try? await Task.sleep(for: waitInterval)
-    }
-    return copies.allSatisfy(\.isTerminated)
+  private static func waitForEnd(of copies: [NSRunningApplication]) async {
+    while !copies.allSatisfy(\.isTerminated) { try? await Task.sleep(for: waitInterval) }
   }
 
   /// Gives the keyboard back to the program that had it.

@@ -51,7 +51,11 @@ package struct FolderWriter: Sendable {
         else {
           throw SaveProblem.noFolder(folderName)
         }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+          try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        } catch CocoaError.fileWriteFileExists {
+          // Somebody else made it in the meantime.
+        }
       }
       defer { try? FileManager.default.removeItem(at: temporary) }
       try fill(temporary)

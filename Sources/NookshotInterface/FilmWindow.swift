@@ -13,8 +13,8 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
     var save: () async -> String?
     var file: () async -> URL?
     /// Called after every change, so that nothing is lost.
-    var keep: (FilmRange) -> Void
-    var choose: (FilmOptions) -> Void
+    var keep: (FilmChoice) -> Void
+    var delete: () -> Void
     /// Called with whether the recording was copied, saved or dragged out.
     var closed: (Bool) -> Void
   }
@@ -25,29 +25,29 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
 
   package let window: NSWindow
   package let player: AVPlayer
+  /// Asks whether the recording may be deleted.
+  package var confirmDelete: (NSWindow) async -> Bool = NSAlert.confirmDelete
   private let reel: Reel
   private let actions: Actions
   private let screen: FilmScreen
   private let bar: TrimBar
   private let controls: FilmControls
   private let tools = ToolBar("film", tools: [])
-  private var options: FilmOptions
   private var position: Double
   private var observer: Any?
   private var isDelivered = false
   private var isBusy = false
   private var noticeTask: Task<Void, Never>?
 
-  init(title: String, reel: Reel, options: FilmOptions, room: CGSize, actions: Actions) {
+  init(title: String, reel: Reel, room: CGSize, actions: Actions) {
     self.reel = reel
-    self.options = options
     self.actions = actions
-    position = reel.range.start
+    position = reel.choice.range.start
     player = AVPlayer(playerItem: AVPlayerItem(asset: reel.film.asset))
     player.actionAtItemEnd = .pause
     screen = FilmScreen(player: player)
-    bar = TrimBar(range: reel.range)
-    controls = FilmControls(bar: bar)
+    bar = TrimBar(range: reel.choice.range)
+    controls = FilmControls(bar: bar, choice: reel.choice)
     let wanted = Self.size(for: reel.film.size, room: room)
     window = FreeWindow(
       contentRect: CGRect(origin: .zero, size: wanted),
@@ -102,11 +102,8 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
   private func connect() {
     screen.press = { [weak self] in self?.press($0) }
     controls.play = { [weak self] in self?.press(.play) }
-    controls.choose = { [weak self] options in
-      guard let self else { return }
-      self.options = options
-      actions.choose(options)
-      refresh()
+    controls.choose = { [weak self] choice in
+      self?.choose(choice.format, width: choice.gifWidth)
     }
     bar.moved = { [weak self] in self?.move($0, to: $1) }
     bar.ended = { [weak self] in self?.keep() }
@@ -126,15 +123,15 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
   private func load() {
     seek(to: position)
     Task {
-      screen.poster = try? await reel.film.picture(at: reel.range.start)
+      screen.poster = try? await reel.film.picture(at: reel.choice.range.start)
       let size = CGSize(width: 0, height: Theme.Size.strip * 2)
       bar.show(await reel.film.strip(Self.stripCount, fitting: size))
     }
   }
 
   private func refresh() {
-    bar.show(reel.range, position: position)
-    controls.show(reel.range, options, film: reel.film, isPlaying: isPlaying)
+    bar.show(reel.choice.range, position: position)
+    controls.show(reel.choice, film: reel.film, isPlaying: isPlaying)
   }
 
   // MARK: Playing
@@ -146,12 +143,12 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
 
   private func played(to time: Double) {
     guard isPlaying else { return }
-    if time >= reel.range.end {
+    if time >= reel.choice.range.end {
       isPlaying = false
       player.pause()
-      seek(to: reel.range.end)
+      seek(to: reel.choice.range.end)
     } else {
-      position = max(reel.range.start, time)
+      position = max(reel.choice.range.start, time)
     }
     refresh()
   }
@@ -172,8 +169,8 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
 
   private func togglePlaying() {
     if isPlaying { return pause() }
-    if position < reel.range.start || position >= reel.range.end - Self.frame {
-      seek(to: reel.range.start)
+    if position < reel.choice.range.start || position >= reel.choice.range.end - Self.frame {
+      seek(to: reel.choice.range.start)
     }
     isPlaying = true
     player.play()
@@ -185,19 +182,27 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
     pause()
     switch part {
     case .start:
-      reel.range.setStart(time)
-      seek(to: reel.range.start)
+      reel.choice.range.setStart(time)
+      seek(to: reel.choice.range.start)
     case .end:
-      reel.range.setEnd(time)
-      seek(to: reel.range.end)
+      reel.choice.range.setEnd(time)
+      seek(to: reel.choice.range.end)
     case .position:
-      seek(to: min(max(time, reel.range.start), reel.range.end))
+      seek(to: min(max(time, reel.choice.range.start), reel.choice.range.end))
     }
     refresh()
   }
 
+  /// What the file becomes.
+  package func choose(_ format: FilmFormat, width: Int) {
+    reel.choice.format = format
+    reel.choice.gifWidth = width
+    keep()
+    refresh()
+  }
+
   private func keep() {
-    actions.keep(reel.range)
+    actions.keep(reel.choice)
     isDelivered = false
   }
 
@@ -211,13 +216,14 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
       move(.end, to: position)
       keep()
     case .whole:
-      reel.range = FilmRange(duration: reel.range.duration)
+      reel.choice.range = FilmRange(duration: reel.choice.range.duration)
       keep()
     case .step(let seconds): move(.position, to: position + seconds)
-    case .first: move(.position, to: reel.range.start)
-    case .last: move(.position, to: reel.range.end)
+    case .first: move(.position, to: reel.choice.range.start)
+    case .last: move(.position, to: reel.choice.range.end)
     case .copy: perform(.copy)
     case .save: perform(.save)
+    case .delete: perform(.delete)
     case .close: window.performClose(nil)
     }
     refresh()
@@ -270,6 +276,7 @@ package final class FilmWindow: NSObject, NSWindowDelegate {
         }
         let label = size.map { Int64($0).formatted(.byteCount(style: .file)) }
         say(["Saved", label].compactMap(\.self).joined(separator: "  "), isProblem: false)
+      case .delete: if await confirmDelete(window) { actions.delete() }
       }
     }
   }
@@ -301,6 +308,7 @@ package final class FilmScreen: NSView {
     case last
     case copy
     case save
+    case delete
     case close
   }
 
@@ -364,6 +372,10 @@ package final class FilmScreen: NSView {
     guard
       event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
     else { return false }
+    if event.keyCode == 51 || event.keyCode == 117 {
+      press(.delete)
+      return true
+    }
     switch event.charactersIgnoringModifiers?.lowercased() {
     case "c": press(.copy)
     case "s": press(.save)

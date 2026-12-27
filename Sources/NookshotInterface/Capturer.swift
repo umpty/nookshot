@@ -12,7 +12,8 @@ package final class Capturer {
 
   package var needsPermission: () -> Void = {}
   package var playSound: () -> Void = {}
-  package var complain: () -> Void = { NSSound.beep() }
+  /// Says why there is no picture.
+  package var tell: (String, String) -> Void = { _, _ in }
   package var now: () -> Date = { Date() }
   package var frontApplication: () -> String? = {
     NSWorkspace.shared.frontmostApplication?.localizedName
@@ -30,7 +31,7 @@ package final class Capturer {
   package func take(_ action: Action) async {
     guard !isBusy else { return }
     guard screen.isAllowed else { return needsPermission() }
-    store.hadPermission = true
+    store.permittedBuild = screen.build
     isBusy = true
     let shot: Shot?
     do {
@@ -38,10 +39,16 @@ package final class Capturer {
       isBusy = false
     } catch {
       isBusy = false
-      return screen.isAllowed ? complain() : needsPermission()
+      return explain(error)
     }
     guard let shot else { return }
-    do { try await finish(shot) } catch { complain() }
+    do { try await finish(shot) } catch { explain(error) }
+  }
+
+  private func explain(_ error: any Error) {
+    let problem = ScreenProblem(error)
+    if problem == .notAllowed || !screen.isAllowed { return needsPermission() }
+    tell("Nothing was captured", problem.label)
   }
 
   /// A picture of the screen and the part of it to keep.

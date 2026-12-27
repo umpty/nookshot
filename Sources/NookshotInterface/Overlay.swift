@@ -85,7 +85,7 @@ package final class Overlay {
   }
 
   /// Changes how the recording will be made.
-  package func change(_ choice: FilmChoice) {
+  package func change(_ choice: FilmSwitch) {
     guard var film else { return }
     film.toggle(choice)
     self.film = film

@@ -5,7 +5,7 @@ import NookshotFilm
 /// What lies below the moving picture: the strip, the times and the kind of file.
 final class FilmControls: NSView {
   var play: () -> Void = {}
-  var choose: (FilmOptions) -> Void = { _ in }
+  var choose: (FilmChoice) -> Void = { _ in }
 
   private let playButton = NSButton()
   private let times = NSTextField(labelWithString: "")
@@ -13,9 +13,10 @@ final class FilmControls: NSView {
   private let format = NSSegmentedControl(
     labels: ["MP4", "GIF"], trackingMode: .selectOne, target: nil, action: nil)
   private let width = NSPopUpButton()
-  private var options = FilmOptions()
+  private var choice: FilmChoice
 
-  init(bar: TrimBar) {
+  init(bar: TrimBar, choice: FilmChoice) {
+    self.choice = choice
     super.init(frame: .zero)
     playButton.isBordered = false
     playButton.target = self
@@ -70,8 +71,9 @@ final class FilmControls: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
-  func show(_ range: FilmRange, _ options: FilmOptions, film: Film, isPlaying: Bool) {
-    self.options = options
+  func show(_ choice: FilmChoice, film: Film, isPlaying: Bool) {
+    self.choice = choice
+    let range = choice.range
     let label = isPlaying ? "Pause" : "Play"
     if playButton.toolTip?.hasPrefix(label) != true {
       playButton.image = NSImage(
@@ -82,13 +84,13 @@ final class FilmControls: NSView {
     }
     times.stringValue =
       "\(range.start.preciseClock) – \(range.end.preciseClock)   \(range.length.preciseClock)"
-    format.selectedSegment = options.format == .mp4 ? 0 : 1
-    width.isHidden = options.format == .mp4
+    format.selectedSegment = choice.format == .mp4 ? 0 : 1
+    width.isHidden = choice.format == .mp4
     fillWidths(film)
   }
 
   private func fillWidths(_ film: Film) {
-    let widths = Set(FilmOptions.gifWidths.dropFirst() + [options.gifWidth]).subtracting([0])
+    let widths = Set(FilmOptions.gifWidths.dropFirst() + [choice.gifWidth]).subtracting([0])
       .filter { CGFloat($0) < film.size.width }.sorted()
     let titles = widths.map { "\($0) px" } + ["\(Int(film.size.width)) px"]
     if width.itemTitles != titles {
@@ -96,7 +98,7 @@ final class FilmControls: NSView {
       width.addItems(withTitles: titles)
       for (item, value) in zip(width.itemArray, widths + [0]) { item.tag = value }
     }
-    if !width.selectItem(withTag: options.gifWidth) { width.selectItem(withTag: 0) }
+    if !width.selectItem(withTag: choice.gifWidth) { width.selectItem(withTag: 0) }
   }
 
   func say(_ text: String, isProblem: Bool) {
@@ -109,12 +111,12 @@ final class FilmControls: NSView {
   @objc private func playPressed() { play() }
 
   @objc private func formatChosen() {
-    options.format = format.selectedSegment == 0 ? .mp4 : .gif
-    choose(options)
+    choice.format = format.selectedSegment == 0 ? .mp4 : .gif
+    choose(choice)
   }
 
   @objc private func widthChosen() {
-    options.gifWidth = width.selectedTag()
-    choose(options)
+    choice.gifWidth = width.selectedTag()
+    choose(choice)
   }
 }

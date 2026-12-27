@@ -15,16 +15,42 @@ package struct DisplayPicture: Sendable {
   }
 }
 
+/// Why the system gives no picture.
+package enum ScreenProblem: Error, Equatable {
+  /// The user, or an administrator, does not let this program record the screen.
+  case notAllowed
+  case displayGone
+  case windowGone
+  case failed(String)
+
+  package var label: String {
+    switch self {
+    case .notAllowed: "Screen Recording is off"
+    case .displayGone: "The display is gone"
+    case .windowGone: "The window is gone"
+    case .failed(let reason): reason
+    }
+  }
+
+  package init(_ error: any Error) {
+    self = error as? ScreenProblem ?? .failed(error.localizedDescription)
+  }
+}
+
 /// The only way to pictures of the screen.
 @MainActor
 package protocol ScreenSource: AnyObject {
   /// Whether the system lets this program record the screen. Never asks.
   var isAllowed: Bool { get }
+  /// What the permission belongs to. Another build has another one.
+  var build: String { get }
   /// Position of the pointer in points from the upper left of the main display.
   var pointer: CGPoint { get }
   var displays: [Display] { get }
-  /// Lets the system ask for the permission.
+  /// Lets the system ask for the permission, which it does once.
   func askForAccess()
+  /// Opens the page of the system where the permission is switched on.
+  func openAccessSettings()
   /// Forgets a permission that belongs to another build of this program.
   func forgetAccess() async
   /// The windows that can be taken, front to back.
