@@ -95,28 +95,53 @@ func everyPictureGivesTheSameCard(_ size: PreviewSize) throws {
       context.setFillColor(red: 0.2, green: 0.6, blue: 0.3, alpha: 1)
       context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     }
-    let card = try picture.card(size.card, scale: 2, inset: 8, radius: 4)
+    let card = try picture.card(size.card, scale: 2)
     #expect(card.points == size.card && card.pixels.width == 2 * size.card.width)
     #expect(card.image.alphaInfo == .noneSkipFirst)
   }
 }
 
-/// The ground is one tone, the same for every picture but for a little of its colour.
-@Test func groundIsCalm() throws {
-  let half = try bitmap(width: 60, height: 60) { context in
-    context.setFillColor(red: 1, green: 0.5, blue: 0.1, alpha: 1)
-    context.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
-    context.setFillColor(gray: 1, alpha: 1)
-    context.fill(CGRect(x: 15, y: 15, width: 30, height: 30))
-  }
-  let card = try half.card(PreviewSize.medium.card, scale: 2, inset: 8, radius: 4)
+/// The four corners and the middle of a card.
+private func places(_ card: Bitmap) throws -> [[UInt8]] {
   let canvas = try Canvas(size: card.pixels, opaque: true)
   canvas.context.draw(card.image, in: CGRect(origin: .zero, size: card.pixels))
   let pixels = try canvas.pixels()
-  let corner = pixels[0, 0]
-  for (x, y) in [(471, 0), (0, 295), (471, 295), (60, 148), (236, 12)] {
-    #expect(pixels[x, y] == corner)
+  let (right, bottom) = (pixels.width - 1, pixels.height - 1)
+  return [(0, 0), (right, 0), (0, bottom), (right, bottom), (right / 2, bottom / 2)].map { x, y in
+    let pixel = pixels[x, y]
+    return [pixel.red, pixel.green, pixel.blue]
   }
-  #expect(corner.red > corner.green && corner.green > corner.blue)
-  #expect(corner.red < 90 && corner.blue > 20)
+}
+
+/// A tall picture shows its top, a wide one its middle, and a small one fills the card too.
+@Test func pictureFillsTheCard() throws {
+  func striped(_ width: Int, _ height: Int, _ part: CGRect) throws -> [[UInt8]] {
+    let picture = try bitmap(width: width, height: height) { context in
+      context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+      context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+      context.fill(part)
+    }
+    return try places(picture.card(PreviewSize.medium.card, scale: 2))
+  }
+  let red: [UInt8] = [255, 0, 0]
+  // The origin of the pictures is at the lower left.
+  #expect(
+    try striped(200, 1000, CGRect(x: 0, y: 800, width: 200, height: 200)).allSatisfy { $0 == red })
+  #expect(
+    try striped(1000, 60, CGRect(x: 400, y: 0, width: 200, height: 60)).allSatisfy { $0 == red })
+  #expect(try striped(16, 16, CGRect(x: 0, y: 0, width: 16, height: 16)).allSatisfy { $0 == red })
+}
+
+/// The shadow and the round corners of a window leave nothing dark in the card.
+@Test func windowFillsTheCardWithoutItsShadow() throws {
+  let picture = try bitmap(width: 1000, height: 700, opaque: false) { context in
+    context.setShadow(
+      offset: CGSize(width: 0, height: -10), blur: 60, color: CGColor(gray: 0, alpha: 0.6))
+    context.setFillColor(gray: 1, alpha: 1)
+    context.addPath(CGPath.round(CGRect(x: 100, y: 100, width: 800, height: 500), 40))
+    context.fillPath()
+  }
+  let card = try picture.card(PreviewSize.medium.card, scale: 2)
+  #expect(try places(card).allSatisfy { $0.allSatisfy { $0 > 250 } })
 }

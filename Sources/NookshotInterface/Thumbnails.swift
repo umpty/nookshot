@@ -57,11 +57,6 @@ package final class Thumbnails {
   }
 
   nonisolated private static func small(_ picture: Bitmap, _ size: CGSize) -> CGImage? {
-    // The distance to the edge gets smaller with the card.
-    let part = size.width / PreviewSize.medium.card.width
-    return try? picture.card(
-      size, scale: 2, inset: (Theme.Space.small * part).rounded(),
-      radius: (Theme.Radius.inner * part).rounded()
-    ).image
+    try? picture.card(size, scale: 2).image
   }
 }

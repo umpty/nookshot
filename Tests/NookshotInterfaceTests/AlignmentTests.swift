@@ -12,23 +12,38 @@ import Testing
   {
     let picture = try Pictures.desktop(size: size.card, scale: 2)
     let card = PreviewCard(picture: picture, duration: 4325, stack: PreviewStack(side: .left))
-    card.show(message: "Not saved in a folder with a very long name", isProblem: true)
     let buttons = try #require(card.accessibilityChildren() as? [CardButton])
     #expect(buttons.count == CardAction.allCases.count)
     let tag = try #require(card.subviews.compactMap { $0 as? NookshotInterface.Tag }.first)
+    let bottom = card.bounds.maxY - 8
+    #expect(tag.alphaValue == 1 && tag.frame.minX == 8 && tag.frame.maxY == bottom)
+    card.setHovered(true)
+    #expect(tag.alphaValue == 0)
     var seen: [String: CGRect] = [:]
-    for button in buttons {
-      let place = button.convert(button.bounds, to: card)
-      #expect(place == button.frame)
-      #expect(card.bounds.insetBy(dx: 8, dy: 8).contains(place))
-      #expect(!place.intersects(tag.frame))
-      seen[button.label] = place
+    for text in ["Copied", "Not saved in a folder with a very long name"] {
+      card.show(message: text, isProblem: true)
+      #expect(tag.alphaValue == 1 && tag.frame.minX == 8)
+      for button in buttons {
+        let place = button.convert(button.bounds, to: card)
+        #expect(place == button.frame)
+        #expect(card.bounds.insetBy(dx: 8, dy: 8).contains(place))
+        #expect(!place.insetBy(dx: 0, dy: -7).intersects(tag.frame))
+        seen[button.label] = place
+      }
     }
+    card.setHovered(false)
+    #expect(tag.alphaValue == 1 && tag.frame.maxY == bottom)
+    card.setHovered(true)
+    card.clearMessage()
+    #expect(tag.alphaValue == 0)
+    card.setHovered(false)
+    #expect(tag.alphaValue == 1 && tag.frame.maxY == bottom)
     let close = try #require(seen["Close"])
     let delete = try #require(seen["Delete"])
     #expect(close.minX == 8 && close.minY == 8)
     #expect(delete.maxX == card.bounds.maxX - 8 && delete.minY == 8)
-    #expect(seen["Copy"]?.minX == 8)
+    #expect(seen["Copy"]?.minX == 8 && seen["Copy"]?.maxY == bottom)
+    #expect(seen["Save"]?.maxX == card.bounds.maxX - 8 && seen["Save"]?.maxY == bottom)
     let gaps = ["Copy", "Edit", "Save"].compactMap { seen[$0] }
     #expect(gaps[1].minX - gaps[0].maxX == 8 && gaps[2].minX - gaps[1].maxX == 8)
   }
@@ -56,6 +71,37 @@ import Testing
     #expect(zoom.convert(zoom.bounds, to: nil).maxX == width - margin)
     // The picture is not made smaller by the margin.
     #expect(editor.canvas.zoom == 1)
+  }
+}
+
+@MainActor
+@Suite struct ShadowTests {
+  /// The card has no line around it, so its shadow alone has to show where it ends.
+  @Test func cardIsSeenOnItsOwnColour() throws {
+    let size = PreviewSize.medium.card
+    let around = CardShadow.frame(around: CGRect(origin: .zero, size: size))
+    for ground in [CGFloat(0), 1] {
+      let context = try Pictures.canvas(around.size, scale: 2, opaque: true)
+      context.setFillColor(gray: ground, alpha: 1)
+      context.fill(CGRect(origin: .zero, size: around.size))
+      let shadow = CardShadow(frame: CGRect(origin: .zero, size: around.size))
+      context.draw(
+        try Pictures.render(shadow, scale: 2), in: CGRect(origin: .zero, size: around.size))
+      let data = try #require(context.makeImage()?.dataProvider?.data as Data?)
+      func gray(_ x: CGFloat, _ y: CGFloat) -> Int {
+        Int(data[Int(y * 2) * context.bytesPerRow + Int(x * 2) * 4])
+      }
+      let room = Theme.Shadow.room
+      let far = gray(1, 1)
+      #expect(far == Int(ground * 255))
+      let places = [
+        (room - 1, around.height / 2), (around.width - room + 1, around.height / 2),
+        (around.width / 2, room - 1), (around.width / 2, around.height - room + 1),
+      ]
+      for (x, y) in places { #expect(abs(gray(x, y) - far) >= (ground == 0 ? 12 : 30)) }
+      // Nothing ends at the edge of the window that holds the shadow.
+      #expect(abs(gray(around.width / 2, around.height - 1) - far) <= 1)
+    }
   }
 }
 

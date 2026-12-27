@@ -87,9 +87,13 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   package func setPictures(_ pictures: [UUID: CGImage]) { self.pictures = pictures }
 
   private static func image(_ picture: CGImage) -> NSImage {
-    NSImage(size: Theme.Size.recent, flipped: true) { area in
+    let room = Theme.Shadow.inList
+    let size = Theme.Size.recent
+    let whole = CGSize(width: size.width + 2 * room, height: size.height + 2 * room)
+    return NSImage(size: whole, flipped: true) { area in
       NSGraphicsContext.current?.cgContext.drawCard(
-        picture, in: area, radius: Theme.Radius.inner, rim: Theme.Window.rim)
+        picture, in: area.insetBy(dx: room, dy: room), radius: Theme.Radius.inner,
+        shadow: Theme.Window.cardShadow)
       return true
     }
   }

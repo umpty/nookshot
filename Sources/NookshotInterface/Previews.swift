@@ -265,27 +265,15 @@ package final class CardShadow: NSView {
     guard let context = NSGraphicsContext.current?.cgContext else { return }
     let card = bounds.insetBy(dx: Theme.Shadow.room, dy: Theme.Shadow.room)
     let radius = Theme.Radius.card
-    let pixel = context.pixel
     let edge = CGPath.round(card, radius)
     context.addRect(bounds)
     context.addPath(edge)
     context.clip(using: .evenOdd)
-    for shadow in [Theme.Shadow.far, Theme.Shadow.close] {
-      context.saveGState()
-      // Shadows are measured in pixels, whatever the scale is.
-      context.setShadow(
-        offset: CGSize(width: 0, height: -shadow.drop / pixel), blur: shadow.blur / pixel,
-        color: CGColor(gray: 0, alpha: shadow.alpha))
-      context.setFillColor(gray: 0, alpha: 1)
-      context.addPath(edge)
-      context.fillPath()
-      context.restoreGState()
+    for shadow in [Theme.Shadow.light, Theme.Shadow.far, Theme.Shadow.close] {
+      context.castShadow(
+        of: card, radius: radius, blur: shadow.blur, drop: shadow.drop,
+        color: CGColor(gray: shadow.gray, alpha: shadow.alpha))
     }
-    context.addPath(
-      CGPath.round(card.insetBy(dx: -pixel / 2, dy: -pixel / 2), radius + pixel / 2))
-    context.setStrokeColor(Theme.OnPicture.ring.cgColor)
-    context.setLineWidth(pixel)
-    context.strokePath()
   }
 }
 

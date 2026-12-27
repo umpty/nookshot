@@ -88,10 +88,8 @@ enum Theme {
     static let text = NSColor(srgbRed: 0.98, green: 0.98, blue: 0.99, alpha: 1)
     static let danger = NSColor(srgbRed: 0.76, green: 0.14, blue: 0.13, alpha: 0.98)
     static let record = NSColor(srgbRed: 0.93, green: 0.2, blue: 0.18, alpha: 1)
-    /// The inside of the edge of a card and of a plate, which is all that is seen of it on black.
+    /// The inside of the edge of a plate, which is all that is seen of it on black.
     static let rim = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
-    /// The outside of the edge of a card, which is all that is seen of it on white.
-    static let ring = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.22)
     static let windowStrength: CGFloat = 0.22
   }
 
@@ -144,9 +142,9 @@ enum Theme {
     static let edge = NSColor(name: nil) {
       NSColor(white: $0.isDark ? 1 : 0, alpha: 0.42)
     }
-    /// The edge of a capture in a list, which can have the colour of the window.
-    static let rim = NSColor(name: nil) {
-      NSColor(white: $0.isDark ? 1 : 0, alpha: $0.isDark ? 0.22 : 0.16)
+    /// Around a capture in a list, which can have the colour of the window.
+    static let cardShadow = NSColor(name: nil) {
+      NSColor(white: $0.isDark ? 1 : 0, alpha: $0.isDark ? 0.4 : 0.45)
     }
     /// The ground of rows that belong together.
     static let plate = NSColor(name: nil) {
@@ -163,11 +161,15 @@ enum Theme {
     static let shade = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.07, alpha: 0.6)
   }
 
-  /// The shadow of a card: one close to its edge, one far and soft.
+  /// The shadow of a card: one close to its edge, one far and soft. Below them is a soft light, because on black no
+  /// shadow can be seen, and on white no light.
   enum Shadow {
-    static let room: CGFloat = 56
-    static let close = (alpha: 0.24, blur: 3.0, drop: 1.0)
-    static let far = (alpha: 0.3, blur: 24.0, drop: 8.0)
+    static let room: CGFloat = 72
+    static let light = (gray: 1.0, alpha: 0.27, blur: 6.0, drop: 0.0)
+    static let far = (gray: 0.0, alpha: 0.34, blur: 26.0, drop: 8.0)
+    static let close = (gray: 0.0, alpha: 0.36, blur: 4.0, drop: 1.0)
+    /// How far the shadow of a card in a list reaches.
+    static let inList: CGFloat = 3
   }
 
   enum Duration {

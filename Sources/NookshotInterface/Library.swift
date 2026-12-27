@@ -201,7 +201,8 @@ private final class CaptureCell: NSView {
     let area = CGRect(origin: CGPoint(x: ring, y: ring), size: PreviewSize.small.card)
     let radius = Theme.Radius.card
     if let picture {
-      context.drawCard(picture, in: area, radius: radius, rim: Theme.Window.rim)
+      context.drawCard(
+        picture, in: area, radius: radius, shadow: isChosen ? nil : Theme.Window.cardShadow)
     } else {
       context.addPath(
         CGPath.round(area, radius))

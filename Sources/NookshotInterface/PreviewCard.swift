@@ -123,7 +123,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
     return button
   }
 
-  /// Everything keeps the same distance to the edge: two corners, a row of three, and the tag below it.
+  /// Everything keeps the same distance to the edge: two corners at the top and a row of three at the bottom.
   private func addButtons() {
     let space = Theme.Space.small
     let side = Theme.Size.control
@@ -138,7 +138,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
     let width = ((bounds.width - (count + 1) * space) / count).rounded(.down)
     for (index, button) in row.enumerated() {
       button.frame = CGRect(
-        x: space + CGFloat(index) * (width + space), y: ((bounds.height - side) / 2).rounded(),
+        x: space + CGFloat(index) * (width + space), y: bounds.height - space - side,
         width: width, height: side)
     }
   }
@@ -150,8 +150,26 @@ package final class PreviewCard: NSView, NSDraggingSource {
     guard content != nil else { return }
     let space = Theme.Space.small
     let size = label.size(upTo: bounds.width - 2 * space)
-    label.frame = CGRect(
-      origin: CGPoint(x: space, y: bounds.height - space - size.height), size: size)
+    label.frame = CGRect(origin: tagPlace(size), size: size)
+    label.alphaValue = isTagSeen ? 1 : 0
+  }
+
+  /// The duration makes room for the buttons, and a message does not.
+  private var isTagSeen: Bool { !isHovered || label.content != duration }
+
+  /// The lower left, or right above the buttons while they are there.
+  private func tagPlace(_ size: CGSize) -> CGPoint {
+    let space = Theme.Space.small
+    let row = isHovered ? space + Theme.Size.control : 0
+    return CGPoint(x: space, y: bounds.height - space - row - size.height)
+  }
+
+  /// Puts the tag where it belongs now. The duration stays in its place and fades.
+  private func arrangeTag() {
+    label.fade(to: isTagSeen ? 1 : 0, in: Theme.Duration.hover)
+    if label.content != duration || !isHovered {
+      label.move(to: tagPlace(label.frame.size), in: Theme.Duration.hover)
+    }
   }
 
   /// Takes back what the card said.
@@ -173,6 +191,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
     guard isHovered != inside else { return }
     isHovered = inside
     controls.fade(to: inside ? 1 : 0, in: Theme.Duration.hover)
+    arrangeTag()
     if !inside { for button in buttons.values { button.state = .normal } }
     hovered(inside)
   }
@@ -327,30 +346,42 @@ private final class CardControls: NSView {
 extension Bitmap {
   /// The picture as it lies in a card of this application, for a display of double density.
   package func asCard(_ size: CGSize) throws -> Bitmap {
-    try card(size, scale: 2, inset: Theme.Space.small, radius: Theme.Radius.inner)
+    try card(size, scale: 2)
   }
 }
 
 extension CGContext {
-  /// Draws `picture` with round corners and a lit edge. The origin is the upper left.
-  func drawCard(
-    _ picture: CGImage, in area: CGRect, radius: CGFloat, rim: NSColor = Theme.OnPicture.rim
+  /// Draws the shadow of a card. What casts it ends a pixel inside of the card, or it would be seen as a thin dark line
+  /// at the round corners.
+  func castShadow(
+    of card: CGRect, radius: CGFloat, blur: CGFloat, drop: CGFloat, color: CGColor
   ) {
-    let half = pixel / 2
-    func edge(_ inset: CGFloat) -> CGPath {
-      CGPath.round(area.insetBy(dx: inset, dy: inset), radius - inset)
+    saveGState()
+    // Shadows are measured in pixels, whatever the scale is.
+    setShadow(offset: CGSize(width: 0, height: -drop / pixel), blur: blur / pixel, color: color)
+    addPath(CGPath.round(card.insetBy(dx: pixel, dy: pixel), radius - pixel))
+    setFillColor(gray: 0, alpha: 1)
+    fillPath()
+    restoreGState()
+  }
+
+  /// Draws `picture` with round corners, and in a list with a small `shadow` around it, light in a dark window. The
+  /// origin is the upper left.
+  func drawCard(
+    _ picture: CGImage, in area: CGRect, radius: CGFloat, shadow: NSColor? = nil
+  ) {
+    let edge = CGPath.round(area, radius)
+    if let shadow {
+      castShadow(
+        of: area, radius: radius, blur: Theme.Shadow.inList, drop: 0, color: shadow.cgColor)
     }
     saveGState()
-    addPath(edge(0))
+    addPath(edge)
     clip()
     translateBy(x: 0, y: area.maxY + area.minY)
     scaleBy(x: 1, y: -1)
     interpolationQuality = .high
     draw(picture, in: area)
     restoreGState()
-    addPath(edge(half))
-    setStrokeColor(rim.cgColor)
-    setLineWidth(2 * half)
-    strokePath()
   }
 }

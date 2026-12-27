@@ -58,6 +58,22 @@ extension NSView {
   }
 }
 
+extension NSView {
+  /// Moves to `place`, at once when motion is not wanted or nothing is seen anyway.
+  func move(to place: CGPoint, in duration: Double) {
+    guard frame.origin != place else { return }
+    guard host?.isVisible == true, !Theme.reducesMotion, alphaValue > 0 else {
+      setFrameOrigin(place)
+      return
+    }
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = duration
+      context.timingFunction = Theme.Curve.enter
+      animator().setFrameOrigin(place)
+    }
+  }
+}
+
 extension CGContext {
   /// Fills a shape with full round ends, and lights up the inside of its edge.
   func fillPlate(_ area: CGRect, _ color: NSColor, rim: NSColor? = Theme.OnPicture.rim) {

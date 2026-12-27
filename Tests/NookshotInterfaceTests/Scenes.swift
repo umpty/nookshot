@@ -7,7 +7,7 @@ import Testing
 /// Pictures that look like what people capture. All of it is made up.
 @MainActor
 enum Scene: String, CaseIterable {
-  case web, code, chat, photo, wide, tall, icon, white, black
+  case web, code, chat, photo, wide, tall, icon, white, black, window
 
   var size: CGSize {
     switch self {
@@ -17,18 +17,19 @@ enum Scene: String, CaseIterable {
     case .wide: CGSize(width: 1200, height: 72)
     case .tall: CGSize(width: 240, height: 1100)
     case .icon: CGSize(width: 48, height: 48)
+    case .window: CGSize(width: 480, height: 380)
     }
   }
 
   func picture(scale: CGFloat = 2) throws -> Bitmap {
-    let context = try Pictures.canvas(size, scale: scale, opaque: true)
+    let context = try Pictures.canvas(size, scale: scale, opaque: self != .window)
     context.translateBy(x: 0, y: size.height)
     context.scaleBy(x: 1, y: -1)
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
     NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
     let area = CGRect(origin: .zero, size: size)
-    Self.fill(area, 1)
+    if self != .window { Self.fill(area, 1) }
     switch self {
     case .web: drawWeb(area)
     case .code: drawCode(area)
@@ -39,6 +40,7 @@ enum Scene: String, CaseIterable {
     case .icon: drawIcon(area)
     case .white: break
     case .black: Self.fill(area, 0)
+    case .window: drawWindow(context, area)
     }
     return Bitmap(image: try #require(context.makeImage()), scale: scale)
   }
@@ -170,6 +172,28 @@ enum Scene: String, CaseIterable {
       Self.fill(
         CGRect(x: 20, y: 250 + CGFloat(index) * 34, width: index % 4 == 3 ? 120 : 200, height: 12),
         0.86, 0.87, 0.88, radius: 6)
+    }
+  }
+
+  /// A small window as it is taken with its shadow.
+  private func drawWindow(_ context: CGContext, _ area: CGRect) {
+    let window = area.insetBy(dx: 50, dy: 50)
+    context.saveGState()
+    context.setShadow(
+      offset: CGSize(width: 0, height: -20), blur: 60, color: CGColor(gray: 0, alpha: 0.5))
+    Self.fill(window, 0.98, 0.98, 0.98, radius: 26)
+    context.restoreGState()
+    for (index, tone) in [0.95, 0.75, 0.35].enumerated() {
+      Self.fill(
+        CGRect(
+          x: window.minX + 18 + CGFloat(index) * 22, y: window.minY + 18, width: 13, height: 13),
+        tone, 0.6, 0.3, radius: 7)
+    }
+    Self.write("Tides", window.minX + 100, window.minY + 15, 14, .semibold)
+    for index in 0..<5 {
+      Self.write(
+        "Harbour \(index + 1)", window.minX + 24, window.minY + 60 + CGFloat(index) * 40, 15)
+      Self.write("\(index + 2).4 m", window.minX + 300, window.minY + 60 + CGFloat(index) * 40, 15)
     }
   }
 
