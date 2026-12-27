@@ -49,7 +49,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  /// While a recording goes on, a click on the item stops it. The other button still opens the menu.
+  /// While a recording goes on, a click on the item stops it, with any button.
   private func showRecording(_ elapsed: Double?) {
     guard let item = statusItem else { return }
     if let elapsed {
@@ -70,13 +70,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  @objc private func statusItemPressed() {
-    guard NSApp.currentEvent?.type == .rightMouseUp, let button = statusItem?.button else {
-      return application.stopRecording()
-    }
-    application.menu.menu.popUp(
-      positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
-  }
+  @objc private func statusItemPressed() { application.stopRecording() }
 
   private static func askAboutMicrophone() async -> Recorder.MicrophoneChoice {
     let alert = NSAlert()

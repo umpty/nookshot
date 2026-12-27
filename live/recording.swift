@@ -366,6 +366,7 @@ func windowRecording() {
   overlayForRecording()
   let point = CGPoint(x: 502, y: 350)
   mouse(.mouseMoved, point)
+  wait(0.2)
   mouse(.leftMouseDown, point)
   mouse(.leftMouseUp, point)
   wait(3)

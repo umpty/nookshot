@@ -124,7 +124,6 @@ package final class Application {
     recorder.askAboutMicrophone = around.askAboutMicrophone
     recorder.changed = { [weak self] in
       guard let self else { return }
-      menu.isRecording = recorder.isRecording
       recordingChanged(recorder.elapsed)
     }
     previews.changed = { [weak screen = around.screen] in screen?.ownWindowsChanged() }

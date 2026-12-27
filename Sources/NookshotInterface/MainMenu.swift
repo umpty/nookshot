@@ -12,7 +12,6 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   private let shortcuts: Shortcuts
   private var entries: [History.Entry] = []
 
-  package var isRecording = false
   package var take: (Action) -> Void = { _ in }
   package var reopen: (History.Entry) -> Void = { _ in }
   package var showSettings: (SettingsPage) -> Void = { _ in }
@@ -37,9 +36,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     menu.removeAllItems()
     for action in Action.allCases {
       if action == .record { menu.addItem(.separator()) }
-      if isRecording, action == .recordScreen { continue }
-      let stops = isRecording && action.isRecording
-      let item = item(stops ? "Stop Recording" : action.label, #selector(takeItem))
+      let item = item(action.label, #selector(takeItem))
       item.representedObject = action.rawValue
       if let shortcut = store.current.shortcuts[action], let character = shortcut.character {
         item.keyEquivalent = character

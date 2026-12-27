@@ -556,10 +556,6 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
       #expect(menu.menu.item(at: 1)?.keyEquivalent == "5")
       for action in Action.allCases { try choose(menu.menu.item(withTitle: action.label)) }
       #expect(taken == Action.allCases)
-      menu.isRecording = true
-      menu.menuNeedsUpdate(menu.menu)
-      try choose(menu.menu.item(withTitle: "Stop Recording"))
-      #expect(taken.last == .record && menu.menu.item(withTitle: "Record Screen") == nil)
       let recent = try #require(menu.menu.item(withTitle: "Recent")?.submenu)
       try choose(recent.item(at: 0))
       #expect(reopened == [entry])
