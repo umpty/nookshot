@@ -277,8 +277,11 @@ struct Pixels: Equatable {
     let (left, top) = (Int(area.minX * density), Int(area.minY * density))
     let (across, down) = (Int(area.width * density), Int(area.height * density))
     guard left + across <= width, top + down <= height else { return nil }
-    let rows = (top..<(top + down)).flatMap { row in
-      bytes[((row * width + left) * 4)..<((row * width + left + across) * 4)]
+    var rows: [UInt8] = []
+    for row in top..<(top + down) {
+      let start: Int = (row * width + left) * 4
+      let end: Int = start + across * 4
+      rows.append(contentsOf: bytes[start..<end])
     }
     return Pixels(width: across, height: down, bytes: rows)
   }

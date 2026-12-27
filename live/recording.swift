@@ -545,10 +545,12 @@ func endurance(minutes: Double) {
     wait(10)
     idle.append(processorTime() - before)
     used.append((footprint(), openFiles()))
+    let (memory, files) = used[used.count - 1]
+    let time = Int(-begin.timeIntervalSinceNow)
+    let rest = String(format: "%.2f", idle[idle.count - 1])
     print(
-      "     round \(used.count) at \(Int(-begin.timeIntervalSinceNow)) s: \(Int(used.last?.memory ?? 0)) MB, "
-        + "\(used.last?.files ?? 0) files, \(processorTime()) s of processor time, "
-        + String(format: "%.2f s of it in 10 idle seconds", idle.last ?? 0))
+      "     round \(used.count) at \(time) s: \(Int(memory)) MB, \(files) files,", terminator: " ")
+    print("\(processorTime()) s of processor time, \(rest) s of it in 10 idle seconds")
     fflush(stdout)
   } while -begin.timeIntervalSinceNow < minutes * 60 || used.count < 4
   let (first, last) = (used[1], used[used.count - 1])

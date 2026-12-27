@@ -40,7 +40,12 @@ rm "$out/requirement"
 sudo killall tccd || true
 sleep 1
 
-swiftc -swift-version 5 -suppress-warnings live/main.swift live/recording.swift -o "$RUNNER_TEMP/driver"
+# The compiler of an older system may refuse what a newer one takes, so one build serves all of them.
+if [ -f dist/driver ]; then
+  install -m 755 dist/driver "$RUNNER_TEMP/driver"
+else
+  live/build.sh "$RUNNER_TEMP/driver"
+fi
 
 # The first picture makes the system ask once more, over everything else. A person clicks Allow.
 open /Applications/nookshot.app

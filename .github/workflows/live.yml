@@ -28,11 +28,14 @@ jobs:
           persist-credentials: false
       - run: make toolchain
       - run: make bundle
+      - run: live/build.sh dist/driver
       - id: image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nookshot
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/driver
           if-no-files-found: error
       - run: live/run.sh dist/*.dmg "$RUNNER_TEMP/live"
         env:
