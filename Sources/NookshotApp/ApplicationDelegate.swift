@@ -37,8 +37,6 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     item.button?.image = StatusIcon.menuBarIcon()
     item.button?.imagePosition = .imageLeading
     item.button?.font = .monospacedDigitSystemFont(ofSize: 0, weight: .medium)
-    item.button?.target = self
-    item.button?.action = #selector(statusItemPressed)
     item.menu = application.menu.menu
     statusItem = item
     application.recordingChanged = { [weak self] in self?.showRecording($0) }
@@ -59,6 +57,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         item.menu = nil
         item.length = NSStatusItem.variableLength
         item.button?.image = StatusIcon.recordingIcon()
+        item.button?.target = self
+        item.button?.action = #selector(statusItemPressed)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
       }
       item.button?.title = elapsed.clock

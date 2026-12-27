@@ -343,6 +343,15 @@ func screenRecording() {
     _ = waitFor(2) { !cards().isEmpty }
   }
   check("a click in the menu bar stops it", !cards().isEmpty)
+  if cards().isEmpty {
+    _ = reference(nil, named: "record-not-stopped")
+    print("     \(labels(item)) at \(area), now \(statusItem().flatMap(frame) ?? .zero)")
+    AXUIElementPerformAction(item, kAXPressAction as CFString)
+    print(
+      "     a press by assistive technology stops it: \(waitFor(3) { !cards().isEmpty } != nil)")
+    if cards().isEmpty { press(recordKeys.code, recordKeys.flags) }
+    _ = waitFor(3) { !cards().isEmpty }
+  }
   wait(0.5)
   let film = newest(besides: known)
   let screen = CGDisplayBounds(CGMainDisplayID())
@@ -442,9 +451,13 @@ func cutOff() {
   check("up to its last seconds", left > 7, "\(left) of 10 s")
   hoverCard()
   press(kVK_ANSI_C, .maskCommand)
-  _ = waitFor(20) { cards().isEmpty }
+  _ = waitFor(5) { cards().isEmpty }
+  _ = reference(nil, named: "recovered-copied")
   let copy = copiedFile().flatMap(Recorded.init)
-  check("and can be used", abs((copy?.duration ?? 0) - left) < 0.2, copy?.summary ?? "none")
+  check(
+    "and can be used", abs((copy?.duration ?? 0) - left) < 0.2,
+    "\(copy?.summary ?? "none"), \(copiedFile()?.path ?? "no file"), \(NSPasteboard.general.types ?? [])"
+  )
 }
 
 /// The history lies on a small disk that gets full in the middle.

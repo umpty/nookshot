@@ -42,6 +42,7 @@ extension Bench {
       #expect(bench.recorder.isRecording && bench.camera.isRunning)
       let outline = try #require(bench.recorder.outlinePanel)
       #expect(outline.frame.size == CGSize(width: 304, height: 204) && outline.ignoresMouseEvents)
+      #expect(!outline.hasShadow)
       try await bench.camera.film(2)
       try await until { changes.contains { ($0 ?? 0) >= 1 } }
       await bench.recorder.toggle(.recordScreen)

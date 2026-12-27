@@ -48,6 +48,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
   private let picture = CALayer()
   private let scrim = CALayer()
   private let duration = CATextLayer()
+  private let durationTag = CALayer()
   private let message = CATextLayer()
   private let messageBackground = CALayer()
   private let controls = NSView()
@@ -150,7 +151,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
     let whole = CGSize(
       width: size.width.rounded(.up) + 2 * Theme.Space.small,
       height: size.height.rounded(.up) + Theme.Space.tiny)
-    let tag = CALayer()
+    let tag = durationTag
     tag.backgroundColor = Theme.OnPicture.tag.cgColor
     tag.cornerRadius = Theme.Radius.small
     tag.frame = CGRect(
@@ -186,7 +187,10 @@ package final class PreviewCard: NSView, NSDraggingSource {
   }
 
   /// Takes back what the card said.
-  package func clearMessage() { messageBackground.isHidden = true }
+  package func clearMessage() {
+    messageBackground.isHidden = true
+    durationTag.isHidden = false
+  }
 
   /// Says what happened, over the picture.
   package func show(message text: String, isProblem: Bool) {
@@ -208,6 +212,7 @@ package final class PreviewCard: NSView, NSDraggingSource {
       height: height)
     message.string = text
     messageBackground.isHidden = false
+    durationTag.isHidden = true
     CATransaction.commit()
     AccessibilityNotification.Announcement(text).post()
   }
