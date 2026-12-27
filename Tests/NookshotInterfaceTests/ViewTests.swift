@@ -161,6 +161,26 @@ private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws
     }
   }
 
+  /// A copied card closes a moment later. By then the pointer may be on the next one, which has the keys.
+  @Test func closingCardLeavesTheKeysOfAnother() async throws {
+    try await withBench { bench in
+      for _ in 0..<3 { await bench.capturer.take(.screen) }
+      let (newer, older, oldest) = (
+        bench.previews.entries[0], bench.previews.entries[1], bench.previews.entries[2]
+      )
+      older.card.setHovered(true)
+      bench.hotKeys.press(CardAction.copy.shortcut)
+      newer.card.setHovered(true)
+      older.card.setHovered(false)
+      #expect(bench.hotKeys.active.count == CardAction.allCases.count)
+      try await until { bench.previews.entries.count == 2 }
+      #expect(bench.hotKeys.active.count == CardAction.allCases.count)
+      bench.hotKeys.press(CardAction.close.shortcut)
+      #expect(bench.previews.entries.map(\.id) == [oldest.id])
+      #expect(bench.hotKeys.active.isEmpty)
+    }
+  }
+
   @Test func keyOfACaptureStaysWithTheCapture() async throws {
     try await withBench { bench in
       bench.store.update { $0.shortcuts[.area] = CardAction.save.shortcut }

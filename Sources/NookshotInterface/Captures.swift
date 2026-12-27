@@ -20,6 +20,8 @@ package final class Captures: PreviewOwner {
     var isTaken = false
     /// What went wrong last.
     var problem: String?
+    /// Whether there are marks that cannot be read. They may hide something, so the picture does not leave without them.
+    var lostMarks = false
     /// Ends when the capture is in the history, or could not be put there.
     var stored: Task<Bool, Never>
 
@@ -45,6 +47,7 @@ package final class Captures: PreviewOwner {
   private var sessions: [UUID: Session] = [:]
   private var isWarm = false
   package private(set) var editors: [UUID: EditorWindow] = [:]
+  private static let lostMarks = "Marks could not be read"
 
   package var historyChanged: () -> Void = {}
   package var editorsChanged: () -> Void = {}
@@ -116,9 +119,11 @@ package final class Captures: PreviewOwner {
   /// Shows a capture again that was in a preview when the application ended.
   package func restore(_ entry: History.Entry, on display: CGDirectDisplayID) async {
     guard jobs[entry.id] == nil, editors[entry.id] == nil else { return }
-    let drawing = (try? await history.drawing(of: entry.id)) ?? Drawing()
-    let job = Job(entry, drawing, picture: nil, stored: Task { true })
-    do { try await show(job, on: display) } catch { await history.markDamaged(entry.id) }
+    let drawing = try? await history.drawing(of: entry.id)
+    let job = Job(entry, drawing ?? Drawing(), picture: nil, stored: Task { true })
+    job.lostMarks = drawing == nil
+    do { try await show(job, on: display) } catch { return await history.markDamaged(entry.id) }
+    if job.lostMarks { say(Self.lostMarks, on: job) }
   }
 
   private func show(_ job: Job, on display: CGDirectDisplayID) async throws {
@@ -140,7 +145,7 @@ package final class Captures: PreviewOwner {
 
   /// Makes the file ahead of time, so that a drag can start at once.
   private func prepareFile(_ job: Job) {
-    guard job.file == nil else { return }
+    guard job.file == nil, !job.lostMarks else { return }
     let preferences = store.current
     let folder = files.appending(path: job.entry.id.uuidString)
     let source = history.pictureFile(of: job.entry.id)
@@ -245,6 +250,10 @@ package final class Captures: PreviewOwner {
   @discardableResult
   private func copy(_ id: UUID, closes: Bool) async -> Bool {
     guard let job = jobs[id] else { return false }
+    guard !job.lostMarks else {
+      say(Self.lostMarks, on: job)
+      return false
+    }
     guard let data = try? await pngData(of: job), clipboard.write(png: data) else {
       say("Not copied", on: job)
       return false
@@ -256,6 +265,10 @@ package final class Captures: PreviewOwner {
   @discardableResult
   private func save(_ id: UUID, closes: Bool) async -> Bool {
     guard let job = jobs[id] else { return false }
+    guard !job.lostMarks else {
+      say(Self.lostMarks, on: job)
+      return false
+    }
     let folder = store.current.folder
     prepareFile(job)
     do {
@@ -322,6 +335,11 @@ package final class Captures: PreviewOwner {
     else { return }
     jobs[id] = nil
     previews.close(id, tellsOwner: false)
+    // The marks stay as they are. The picture opens as a capture of its own, which says so.
+    if job.lostMarks {
+      await history.close(id)
+      return await open(job.entry, on: display)
+    }
     open(job.entry, picture, job.drawing, job: job, from: display, returns: true)
   }
 
@@ -355,7 +373,7 @@ package final class Captures: PreviewOwner {
       let job = Job(copy, Drawing(), picture: picture, stored: stored)
       work.start { [weak self] in await self?.finishStoring(job) }
       open(copy, picture, Drawing(), job: job, from: display, returns: false)
-      editors[copy.id]?.say("Marks could not be read", isProblem: true)
+      editors[copy.id]?.say(Self.lostMarks, isProblem: true)
     }
   }
 

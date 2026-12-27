@@ -16,7 +16,10 @@ private final class Desk {
   private(set) var presented: [NSWindow] = []
   private(set) var reopened = 0
 
-  init(isAllowed: Bool = true, folder given: URL? = nil) throws {
+  init(
+    isAllowed: Bool = true, folder given: URL? = nil, defaults: MemoryStorage = MemoryStorage(),
+    _ change: (inout Surroundings) -> Void = { _ in }
+  ) throws {
     screen.isAllowed = isAllowed
     folder =
       given
@@ -25,11 +28,12 @@ private final class Desk {
     let relay = Relay()
     var around = Surroundings(
       screen: screen, camera: camera, hotKeys: hotKeys, clipboard: clipboard, login: FakeLogin(),
-      defaults: MemoryStorage(),
+      defaults: defaults,
       support: folder.appending(path: "Support"),
       caches: folder.appending(path: "Caches"), character: { _ in nil }, reopen: { relay.reopen() })
     around.place = { _ in }
     around.present = { relay.present($0) }
+    change(&around)
     application = Application(around)
     application.previews.usableArea = { _ in CGRect(x: 0, y: 0, width: 1200, height: 760) }
     relay.present = { [weak self] in self?.presented.append($0) }
@@ -69,6 +73,99 @@ private func withDesk(isAllowed: Bool = true, _ body: (Desk) async throws -> Voi
 
 @MainActor
 @Suite struct ApplicationTests {
+  @Test func allPreviewsAreClosedAtOnce() async throws {
+    var asked: [Int] = []
+    var answer = false
+    let desk = try Desk {
+      $0.askAboutClosing = {
+        asked.append($0)
+        return answer
+      }
+    }
+    defer { desk.tearDown() }
+    await desk.application.start()
+    await desk.application.recover()
+    func closeAll() -> NSMenuItem? {
+      desk.application.menu.menuNeedsUpdate(desk.application.menu.menu)
+      return desk.application.menu.menu.item(withTitle: "Close All")
+    }
+    func press() throws {
+      let item = try #require(closeAll())
+      let action = try #require(item.action)
+      #expect(NSApplication.shared.sendAction(action, to: item.target, from: item))
+    }
+    #expect(closeAll()?.isEnabled == false)
+    for count in 1...4 {
+      try desk.press(.screen)
+      try await until { desk.application.previews.entries.count == count }
+    }
+    #expect(closeAll()?.isEnabled == true)
+    // With room for all of them nothing is lost, so nothing is asked.
+    try press()
+    try await until { desk.application.previews.entries.isEmpty }
+    await desk.application.settle()
+    #expect(asked.isEmpty)
+    #expect(await desk.application.history.entries.count == 4)
+    desk.application.store.update { $0.historyLimit = 0 }
+    try desk.press(.screen)
+    try await until { desk.application.previews.entries.count == 1 }
+    try press()
+    try await until { asked == [1] }
+    #expect(desk.application.previews.entries.count == 1)
+    answer = true
+    try press()
+    try await until { desk.application.previews.entries.isEmpty }
+  }
+
+  /// Gives a file room on the disk without writing anything, which counts as its size.
+  private static func reserve(_ bytes: Int64, in file: URL) throws {
+    let handle = try FileHandle(forWritingTo: file)
+    defer { try? handle.close() }
+    var wish = fstore_t(
+      fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0,
+      fst_length: bytes, fst_bytesalloc: 0)
+    // SAFETY: the call reads and fills the value and keeps nothing.
+    try #require(unsafe fcntl(handle.fileDescriptor, F_PREALLOCATE, &wish) == 0)
+  }
+
+  /// The limit in GB came with an update. What was there before is only cut when the user says so.
+  @Test(arguments: [true, false]) func longHistoryIsOnlyCutWhenWanted(keepsAll: Bool) async throws {
+    let defaults = MemoryStorage()
+    let folder = FileManager.default.temporaryDirectory.appending(
+      path: "nookshot-\(UUID().uuidString)")
+    let before = History(
+      root: folder.appending(path: "Support/History"), limit: .init(count: 50))
+    for index in 0..<3 {
+      let id = UUID()
+      try await before.add(
+        .init(id: id, date: Date(timeIntervalSince1970: Double(index)), application: nil),
+        png: Data())
+      try Self.reserve(600_000_000, in: before.pictureFile(of: id))
+    }
+    defaults.set(1, forKey: "historySize")
+    var asked: [Int] = []
+    var history: History?
+    let desk = try Desk(folder: folder, defaults: defaults) {
+      $0.askAboutHistory = { size, limit in
+        #expect(size > 1.7 && size < 2)
+        asked.append(limit)
+        // A capture that is taken while the question is open cuts nothing either.
+        try? await history?.add(.init(id: UUID(), date: Date(), application: nil), png: Data())
+        #expect(await history?.entries.count == 4)
+        return keepsAll
+      }
+    }
+    defer { desk.tearDown() }
+    history = desk.application.history
+    await desk.application.start()
+    await desk.application.recover()
+    #expect(asked == [1])
+    #expect(await desk.application.history.entries.count == (keepsAll ? 4 : 2))
+    #expect(desk.application.store.current.historySize == (keepsAll ? 0 : 1))
+    await desk.application.recover()
+    #expect(asked == [1])
+  }
+
   @Test func shortcutLeadsToAPictureOnTheClipboard() async throws {
     try await withDesk { desk in
       #expect(desk.presented.isEmpty)

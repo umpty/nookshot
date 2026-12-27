@@ -218,6 +218,40 @@ import Testing
     }
   }
 
+  /// What was hidden must not come back without a word because its marks cannot be read.
+  @Test func pictureWithLostMarksDoesNotLeave() async throws {
+    try await withBench { bench in
+      await bench.capturer.take(.screen)
+      await bench.captures.settle()
+      let entry = try #require(await bench.history.entries.first)
+      let marks = bench.history.folder(of: entry.id).appending(path: "drawing.json")
+      try Data("broken".utf8).write(to: marks)
+      let hotKeys = FakeHotKeys()
+      let store = bench.store
+      let previews = Previews(hotKeys: hotKeys, preferences: { store.current }, place: { _ in })
+      previews.usableArea = { _ in CGRect(x: 0, y: 0, width: 1200, height: 760) }
+      let clipboard = FakeClipboard()
+      let captures = Captures(
+        clipboard: clipboard, store: store, history: bench.history, previews: previews,
+        files: bench.folder.appending(path: "Again"), present: { _ in })
+      await captures.restore(entry, on: 1)
+      let card = try #require(previews.entries.first?.card)
+      #expect(card.messageText == "Marks could not be read")
+      for action in [CardAction.copy, .save] {
+        card.clearMessage()
+        captures.act(action, on: entry.id)
+        try await until { card.messageText == "Marks could not be read" }
+      }
+      #expect(clipboard.written.isEmpty && bench.savedFiles().isEmpty)
+      #expect(captures.file(of: entry.id) == nil && previews.entries.count == 1)
+      captures.act(.edit, on: entry.id)
+      try await until { !captures.editors.isEmpty }
+      #expect(captures.editors.values.first?.notice == "Marks could not be read")
+      #expect(captures.editors[entry.id] == nil)
+      #expect(try Data(contentsOf: marks) == Data("broken".utf8))
+    }
+  }
+
   @Test func closedLibraryGivesItsPicturesBack() async throws {
     try await withBench { bench in
       for _ in 0..<4 { await bench.capturer.take(.screen) }

@@ -30,6 +30,10 @@ package struct Surroundings {
   package var tell: (String, String) -> Void = { _, _ in }
   /// Asks whether a capture that cannot be read may be deleted.
   package var askAboutDamage: () async -> Bool = { false }
+  /// Asks whether a history of so many billions of bytes stays whole, although the limit is the second.
+  package var askAboutHistory: (Double, Int) async -> Bool = { _, _ in true }
+  /// Asks whether so many captures may be closed, of which not all have room in the history.
+  package var askAboutClosing: (Int) async -> Bool = { _ in false }
 
   package init(
     screen: any ScreenSource, camera: any FilmCamera, hotKeys: any HotKeys,
@@ -84,7 +88,7 @@ package final class Application {
     self.store = store
     shortcuts = Shortcuts(hotKeys: around.hotKeys, store: store)
     history = History(
-      root: around.support.appending(path: "History"), limit: store.current.history, waits: true)
+      root: around.support.appending(path: "History"), limit: store.historyLimit, waits: true)
     overlay = Overlay(place: around.place)
     previews = Previews(
       hotKeys: around.hotKeys, preferences: { store.current }, place: around.place)
@@ -125,6 +129,8 @@ package final class Application {
     menu.reopen = { [weak self] in self?.open($0) }
     menu.delete = { [weak self] in self?.delete($0) }
     menu.showAll = { [weak self] in self?.showAll() }
+    menu.closeAll = { [weak self] in self?.closeAll() }
+    menu.previewCount = { [weak self] in self?.previews.entries.count ?? 0 }
     library.open = { [weak self] in self?.open($0) }
     library.delete = { [weak self] in self?.delete($0) }
     menu.showSettings = { [weak self] in self?.showSettings($0) }
@@ -145,6 +151,7 @@ package final class Application {
       recordingChanged(recorder.elapsed, recorder.hasMicrophone)
     }
     previews.changed = { [weak screen = around.screen] in screen?.ownWindowsChanged() }
+    _ = applied
     store.changed = { [weak self] in self?.apply($0) }
   }
 
@@ -180,8 +187,33 @@ package final class Application {
       entry.film == nil
         ? await captures.restore(entry, on: display) : await films.restore(entry, on: display)
     }
-    await history.keep(store.current.history)
+    await learnHistorySize()
+    await history.keep(store.historyLimit)
     await refreshRecent()
+  }
+
+  /// An update brought the limit. What is above it already is only cut when the user says so.
+  private func learnHistorySize() async {
+    guard !store.knowsHistorySize else { return }
+    var bytes: Int64 = 0
+    for entry in await history.entries { bytes += await history.size(of: entry.id) }
+    let limit = store.current.historySize
+    if limit > 0, bytes > store.current.history.bytes,
+      await around.askAboutHistory(Double(bytes) / 1_000_000_000, limit)
+    {
+      store.update { $0.historySize = 0 }
+    }
+    store.knowsHistorySize = true
+  }
+
+  /// Closes all previews. Asks first when some would be gone with it.
+  private func closeAll() {
+    let count = previews.entries.count
+    let room = store.current.historyLimit
+    Task {
+      guard await room >= count ? true : around.askAboutClosing(count) else { return }
+      previews.closeAll()
+    }
   }
 
   private var displayUnderPointer: CGDirectDisplayID {
@@ -277,19 +309,21 @@ package final class Application {
     around.present(library.window)
   }
 
-  private var applied: Preferences?
+  private lazy var applied = store.current
 
   private func apply(_ preferences: Preferences) {
     // The editor remembers its tool here, which changes nothing outside it.
     defer { applied = preferences }
-    if applied?.previewSide != preferences.previewSide
-      || applied?.previewSize != preferences.previewSize
+    if applied.previewSide != preferences.previewSide
+      || applied.previewSize != preferences.previewSize
     {
       previews.arrange()
     }
-    guard applied?.history != preferences.history else { return }
+    // Whoever changes the size knows it.
+    if applied.historySize != preferences.historySize { store.knowsHistorySize = true }
+    guard applied.history != preferences.history else { return }
     Task {
-      await history.keep(preferences.history)
+      await history.keep(store.historyLimit)
       await refreshRecent()
     }
   }

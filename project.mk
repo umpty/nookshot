@@ -3,7 +3,13 @@ binary := nookshot
 COVERAGE := 80
 VERSION ?= $(shell dist/bin/$(binary) --version)
 
-.PHONY: bundle gallery
+.PHONY: bundle gallery live-build
+
+test: live-build
+
+# Whether the live tests use the program that belongs to their sources.
+live-build:
+	live/build-test.sh
 
 # Every view in every state as sheets of pictures, drawn without a window.
 gallery:

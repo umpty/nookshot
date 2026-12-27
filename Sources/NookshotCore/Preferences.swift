@@ -90,6 +90,7 @@ package final class PreferencesStore {
     static let hadPermission = "hadPermission"
     static let permittedBuild = "permittedBuild"
     static let wasAsked = "wasAsked"
+    static let knowsHistorySize = "knowsHistorySize"
   }
 
   private let defaults: any PreferencesStorage
@@ -127,6 +128,18 @@ package final class PreferencesStore {
   package var permittedBuild: String? {
     get { defaults.string(Key.permittedBuild) }
     set { defaults.set(newValue, forKey: Key.permittedBuild) }
+  }
+
+  /// Whether the size of the history is one that the user knows. The limit came with an update, and must not cut what was
+  /// there before.
+  package var knowsHistorySize: Bool {
+    get { defaults.object(forKey: Key.knowsHistorySize) as? Bool ?? false }
+    set { defaults.set(newValue, forKey: Key.knowsHistorySize) }
+  }
+
+  /// What the history may keep now.
+  package var historyLimit: History.Limit {
+    knowsHistorySize ? current.history : History.Limit(count: current.historyLimit)
   }
 
   /// Whether the system asked for the permission already, which it does once.

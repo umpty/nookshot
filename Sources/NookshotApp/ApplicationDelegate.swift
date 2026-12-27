@@ -29,6 +29,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     around.askAboutMicrophone = ApplicationDelegate.askAboutMicrophone
     around.tell = ApplicationDelegate.tell
     around.askAboutDamage = ApplicationDelegate.askAboutDamage
+    around.askAboutHistory = ApplicationDelegate.askAboutHistory
+    around.askAboutClosing = ApplicationDelegate.askAboutClosing
     return around
   }
 
@@ -87,6 +89,25 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     let alert = NSAlert()
     alert.messageText = "Capture cannot be read"
     alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+    alert.addButton(withTitle: "Cancel")
+    NSApp.activate()
+    return alert.runModal() == .alertFirstButtonReturn
+  }
+
+  private static func askAboutHistory(_ size: Double, _ limit: Int) async -> Bool {
+    let alert = NSAlert()
+    alert.messageText =
+      "The history takes \(size.formatted(.number.precision(.fractionLength(1)))) GB"
+    alert.addButton(withTitle: "Keep All")
+    alert.addButton(withTitle: "Limit to \(limit) GB").hasDestructiveAction = true
+    NSApp.activate()
+    return alert.runModal() == .alertFirstButtonReturn
+  }
+
+  private static func askAboutClosing(_ count: Int) async -> Bool {
+    let alert = NSAlert()
+    alert.messageText = "Close \(count) captures? Not all of them stay in Recent"
+    alert.addButton(withTitle: "Close All").hasDestructiveAction = true
     alert.addButton(withTitle: "Cancel")
     NSApp.activate()
     return alert.runModal() == .alertFirstButtonReturn

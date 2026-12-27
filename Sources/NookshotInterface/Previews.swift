@@ -46,6 +46,8 @@ package final class Previews {
   private let preferences: () -> Preferences
   private let place: (NSPanel) -> Void
   private var hoverKeys: [HotKeyRegistration] = []
+  /// The card that the keys belong to.
+  private var keyOwner: UUID?
 
   package var changed: () -> Void = {}
   /// The usable part of a display in the coordinates of AppKit.
@@ -86,7 +88,7 @@ package final class Previews {
       id: id, card: card, panel: panel, shadow: shadow, display: display, owner: owner)
     card.act = { [weak self] in self?.act($0, on: id) }
     card.file = { [weak entry] in entry?.owner?.file(of: id) }
-    card.hovered = { [weak self] in self?.setKeys(for: $0 ? id : nil) }
+    card.hovered = { [weak self] in $0 ? self?.setKeys(for: id) : self?.dropKeys(of: id) }
     card.moved = { [weak self, weak entry] distance in
       if let entry { self?.slide(entry, by: distance) }
     }
@@ -118,12 +120,15 @@ package final class Previews {
   package func close(_ id: UUID, tellsOwner: Bool = true) {
     guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
     let entry = entries.remove(at: index)
-    setKeys(for: nil)
+    dropKeys(of: id)
     leave(entry)
     arrange(animated: true)
     if tellsOwner { entry.owner?.previewClosed(id) }
     changed()
   }
+
+  /// Closes every preview, as if each was closed by hand.
+  package func closeAll() { for id in entries.map(\.id) { close(id) } }
 
   /// Places all previews again, after a change of the displays or the preferences.
   package func arrange(animated: Bool = false) { arrange(animated: animated, entering: nil) }
@@ -232,14 +237,22 @@ package final class Previews {
   }
 
   /// While the pointer is on a card its keys work, without taking the keyboard from the program in use.
-  private func setKeys(for id: UUID?) {
+  private func setKeys(for id: UUID) {
     for key in hoverKeys { key.release() }
     hoverKeys = []
-    guard let id else { return }
+    keyOwner = id
     for (action, shortcut) in keys() {
       let result = hotKeys.register(shortcut) { [weak self] in self?.act(action, on: id) }
       if case .success(let registration) = result { hoverKeys.append(registration) }
     }
+  }
+
+  /// Gives the keys back, unless the pointer is on another card by now, which has them then.
+  private func dropKeys(of id: UUID) {
+    guard keyOwner == id else { return }
+    for key in hoverKeys { key.release() }
+    hoverKeys = []
+    keyOwner = nil
   }
 
   /// The keys of a card. Those that take a capture keep doing that.
