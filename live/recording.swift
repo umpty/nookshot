@@ -139,16 +139,23 @@ func hoverCard() {
   wait(0.6)
   mouse(.mouseMoved, CGPoint(x: 600, y: 600))
   guard let card = cards().first?.frame else { return }
-  mouse(.mouseMoved, CGPoint(x: card.midX, y: card.maxY - 8))
-  mouse(.mouseMoved, CGPoint(x: card.midX + 2, y: card.maxY - 10))
-  wait(0.3)
+  // A hand comes in many small steps. After a single jump the system sometimes never told the card of the pointer.
+  for step in 0..<8 {
+    mouse(.mouseMoved, CGPoint(x: card.midX + CGFloat(step), y: card.maxY - 6 - CGFloat(step)))
+    wait(0.04)
+  }
+  wait(0.2)
 }
 
 func closeCards() {
   while let card = cards().first {
     hoverCard()
     press(kVK_ANSI_W, .maskCommand)
-    guard waitFor(3, { !cards().contains { $0.id == card.id } }) != nil else { return }
+    guard waitFor(3, { !cards().contains { $0.id == card.id } }) != nil else {
+      // Left alone it would count in everything that follows.
+      _ = reference(nil, named: "card-not-closed")
+      return check("a card closes with its key", false, "\(cards().count) are there")
+    }
   }
 }
 
@@ -652,12 +659,16 @@ func takenOver() {
   run("pkill -9 -x nookshot; sleep 1; open /Applications/nookshot.app; sleep 5")
   check("both survive a crash", cards().count == 2)
   // Without a history they would be gone for good.
-  let isAsked = chooseInMenu("Close All") && waitFor(5, hasKeyboard) != nil
+  func isAsking() -> Bool { settingsElements().contains { labels($0).contains("Cancel") } }
+  let isAsked = chooseInMenu("Close All") && waitFor(5, isAsking) != nil
+  check("closing them all is asked about", isAsked)
+  check("a question from the menu has the keyboard", isAsked && waitFor(5, hasKeyboard) != nil)
+  wait(0.5)
   _ = reference(nil, named: "close-all-question")
-  check("a question from the menu has the keyboard", isAsked)
   press(kVK_Escape)
   wait(1)
-  check("Escape keeps them all", cards().count == 2, "\(cards().count) are there")
+  check(
+    "Escape keeps them all", !isAsking() && cards().count == 2, "\(cards().count) are there")
   closeCards()
   wait(2)
   let left = (try? FileManager.default.contentsOfDirectory(atPath: historyFolder.path)) ?? []
