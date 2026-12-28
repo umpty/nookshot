@@ -29,6 +29,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     around.askAboutMicrophone = ApplicationDelegate.askAboutMicrophone
     around.tell = ApplicationDelegate.tell
     around.askAboutDamage = ApplicationDelegate.askAboutDamage
+    around.askAboutHistory = ApplicationDelegate.askAboutHistory
+    around.askAboutClosing = ApplicationDelegate.askAboutClosing
     return around
   }
 
@@ -75,12 +77,16 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
   @objc private func statusItemPressed() { application.stopRecording() }
 
+  private static func ask(_ alert: NSAlert) -> NSApplication.ModalResponse {
+    NSApp.takeKeyboard(while: { NSApp.modalWindow === alert.window })
+    return alert.runModal()
+  }
+
   private static func tell(_ text: String, _ reason: String) {
     let alert = NSAlert()
     alert.messageText = text
     alert.informativeText = reason
-    NSApp.activate()
-    alert.runModal()
+    _ = ask(alert)
   }
 
   private static func askAboutDamage() async -> Bool {
@@ -88,8 +94,24 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     alert.messageText = "Capture cannot be read"
     alert.addButton(withTitle: "Delete").hasDestructiveAction = true
     alert.addButton(withTitle: "Cancel")
-    NSApp.activate()
-    return alert.runModal() == .alertFirstButtonReturn
+    return ask(alert) == .alertFirstButtonReturn
+  }
+
+  private static func askAboutHistory(_ size: Double, _ limit: Int) async -> Bool {
+    let alert = NSAlert()
+    alert.messageText =
+      "The history takes \(size.formatted(.number.precision(.fractionLength(1)))) GB"
+    alert.addButton(withTitle: "Keep All")
+    alert.addButton(withTitle: "Limit to \(limit) GB").hasDestructiveAction = true
+    return ask(alert) == .alertFirstButtonReturn
+  }
+
+  private static func askAboutClosing(_ count: Int) async -> Bool {
+    let alert = NSAlert()
+    alert.messageText = "Close \(count) captures? Not all of them stay in Recent"
+    alert.addButton(withTitle: "Close All").hasDestructiveAction = true
+    alert.addButton(withTitle: "Cancel")
+    return ask(alert) == .alertFirstButtonReturn
   }
 
   private static func askAboutMicrophone() async -> Recorder.MicrophoneChoice {
@@ -98,8 +120,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     alert.addButton(withTitle: "Open Settings")
     alert.addButton(withTitle: "Record Without")
     alert.addButton(withTitle: "Cancel")
-    NSApp.activate()
-    switch alert.runModal() {
+    switch ask(alert) {
     case .alertFirstButtonReturn:
       if let page = URL(
         string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")

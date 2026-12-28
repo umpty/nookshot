@@ -881,6 +881,14 @@ func scenario() {
   press(kVK_ANSI_W, .maskCommand)
   check("Command W closes them", waitFor(3) { settings() == nil } != nil)
   check("the program in use has the keyboard back", waitFor(3) { onMain { NSApp.isActive } } != nil)
+  // A choice in the menu is another way to the keyboard than opening the application.
+  let isChosen = chooseInMenu("Settings…") && waitFor(5) { settings() != nil } != nil
+  check("the settings from the menu have the keyboard", isChosen && waitFor(5, hasKeyboard) != nil)
+  _ = reference(nil, named: "settings-from-menu")
+  press(kVK_ANSI_W, .maskCommand)
+  check(
+    "Command W closes them too",
+    waitFor(3) { settings() == nil } != nil && waitFor(3) { onMain { NSApp.isActive } } != nil)
   press(kVK_ANSI_K, [.maskCommand, .maskAlternate])
   check("the shortcut works after that", waitFor(5) { !overlays().isEmpty } != nil)
   drag(from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))

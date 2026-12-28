@@ -98,6 +98,8 @@ It ends in the corner like a picture. ⌘C copies the file, and Edit opens it to
 
 A recording is on the disk while it is made. When the Mac or nookshot stops in the middle, it is back at the next start, without its last seconds. It ends by itself before the disk is full.
 
+Previews that nobody copied, saved, dragged or closed stay, also after a restart. Close All in the menu closes them at once.
+
 ## Configuration
 
 Everything is in Settings: what happens after a capture, the side and size of the preview, the folder, the name, PNG or JPG with its quality, full or single density, the shadow of windows, how many captures the history keeps and how much space they take, and for recordings the format, H.264 or HEVC, frames per second, sound, pointer and clicks. H.264 goes up to 4096 pixels, and a larger screen is made smaller for it. A name can use `{date}`, `{time}`, `{app}` and `{size}`.

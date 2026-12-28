@@ -35,21 +35,42 @@ extension NSWindow {
     center()
   }
 
-  private static let mostAttempts = 20
-  private static let attemptInterval = Duration.milliseconds(50)
-
   /// Shows the window in front and with the keyboard.
   func present() {
-    NSApp.activate()
     makeKeyAndOrderFront(nil)
     orderFrontRegardless()
-    // The system may turn the request down while a menu closes or the program gets its place in the Dock.
-    Task {
-      for _ in 0..<Self.mostAttempts where isVisible && !NSApp.isActive {
-        NSRunningApplication.current.activate(options: .activateAllWindows)
-        try? await Task.sleep(for: Self.attemptInterval)
+    NSApp.takeKeyboard(
+      while: { self.isVisible },
+      then: { if self.isVisible, NSApp.keyWindow == nil { self.makeKey() } })
+  }
+}
+
+extension NSApplication {
+  private static let attemptInterval = 0.05
+  private static let patience = Duration.seconds(1)
+
+  /// Takes the keyboard from the program in use for as long as `isNeeded`, and says when it is there.
+  ///
+  /// The system may turn a request down while a menu closes or the program gets its place in the Dock. macOS 15 turns
+  /// the newer request down after a choice in the menu, however often it comes, and grants the older one once the menu
+  /// is gone. A timer keeps asking while a question waits for its answer, which a task cannot.
+  package func takeKeyboard(
+    while isNeeded: @escaping @MainActor () -> Bool, then: @escaping @MainActor () -> Void = {}
+  ) {
+    activate()
+    let end = ContinuousClock.now + Self.patience
+    let timer = Timer(timeInterval: Self.attemptInterval, repeats: true) { timer in
+      let isOver = MainActor.assumeIsolated {
+        if NSApp.isActive {
+          then()
+          return true
+        }
+        guard isNeeded(), ContinuousClock.now < end else { return true }
+        NSApp.activate(ignoringOtherApps: true)
+        return false
       }
-      if isVisible, NSApp.isActive, NSApp.keyWindow == nil { makeKey() }
+      if isOver { timer.invalidate() }
     }
+    RunLoop.main.add(timer, forMode: .common)
   }
 }

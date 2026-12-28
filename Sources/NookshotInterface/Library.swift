@@ -77,7 +77,8 @@ package final class Library: NSObject, NSCollectionViewDataSource, NSCollectionV
     if window.isVisible { grid.reloadData() }
   }
 
-  package func windowDidBecomeKey(_ notification: Notification) {
+  /// Has to come before the window does. It cannot wait for the keyboard, which the system may keep from the window.
+  package func appear() {
     isClosed = false
     grid.reloadData()
   }

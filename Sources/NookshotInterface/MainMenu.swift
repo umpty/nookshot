@@ -17,6 +17,9 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   package var reopen: (History.Entry) -> Void = { _ in }
   package var delete: (History.Entry) -> Void = { _ in }
   package var showAll: () -> Void = {}
+  package var closeAll: () -> Void = {}
+  /// How many previews there are.
+  package var previewCount: () -> Int = { 0 }
   package var showSettings: (SettingsPage) -> Void = { _ in }
 
   package init(store: PreferencesStore, shortcuts: Shortcuts) {
@@ -73,6 +76,9 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     }
     recentItem.submenu = recent
     menu.addItem(recentItem)
+    let closeAll = item("Close All", #selector(closeAllItem))
+    closeAll.isEnabled = previewCount() > 0
+    menu.addItem(closeAll)
     menu.addItem(.separator())
     let settings = item("Settings…", #selector(settingsItem))
     settings.keyEquivalent = ","
@@ -121,6 +127,8 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   }
 
   @objc private func allItem() { showAll() }
+
+  @objc private func closeAllItem() { closeAll() }
 
   @objc private func settingsItem() { showSettings(.general) }
 }

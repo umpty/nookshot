@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - run: make toolchain
       - run: make bundle
-      - run: live/build.sh dist/driver
+      - run: live/build.sh "$RUNNER_TEMP/driver"
       - id: image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -36,6 +36,7 @@ jobs:
           path: |
             dist/*.dmg
             dist/driver
+            dist/driver.sources
           if-no-files-found: error
       - run: live/run.sh dist/*.dmg "$RUNNER_TEMP/live"
         env:
@@ -47,7 +48,7 @@ jobs:
           path: ${{ runner.temp }}/live
   live:
     needs: package
-    if: ${{ !cancelled() && !inputs.minutes && needs.package.outputs.image != '' }}
+    if: ${{ !cancelled() && inputs.minutes == 0 && needs.package.outputs.image != '' }}
     strategy:
       fail-fast: false
       matrix:
