@@ -4,11 +4,9 @@
 
 Takes screenshots and recordings on macOS from the menu bar, marks them up at once and keeps everything on the Mac.
 
-Not released yet.
-
 ## Install and update
 
-Needs macOS 15 or newer. Open the disk image and drag nookshot to Applications. To update, quit nookshot first and do the same.
+Needs macOS 15 or newer. Open the disk image of the [latest release](https://github.com/umpty/nookshot/releases/latest) and drag nookshot to Applications. To update, quit nookshot first and do the same.
 
 The application is not signed with an Apple certificate. When the disk image was downloaded with a browser, macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
 
