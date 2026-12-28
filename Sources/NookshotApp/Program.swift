@@ -3,7 +3,7 @@ import Foundation
 
 @main
 enum Program {
-  static let version = "0.1.0"
+  static let version = "0.3.0"
   private static let usage = """
     USAGE: nookshot [--version] [--help]
 
